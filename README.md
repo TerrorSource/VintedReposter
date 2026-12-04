@@ -28,7 +28,7 @@ The new listing starts with zero likes and views. That is how Vinted works.
 
 ## The page
 
-Open `http://<your-nas-ip>:8095`. Five tabs:
+Open `http://<your-nas-ip>:8095`. Six tabs:
 
 - **Listings** — your wardrobe. Per item: *Back up*, *Repost* or *Exclude*. Tick
   several to do them all. Repost asks for the price of the new listing (keep it,
@@ -38,6 +38,10 @@ Open `http://<your-nas-ip>:8095`. Five tabs:
   Sold items can be reposted too, as long as a full copy was made while they
   were still for sale: handy when you have the same thing twice. The container
   makes that copy by itself, once an hour, for every listing that has none yet.
+- **Drafts** — prepare listings now and put them on Vinted later. A draft
+  starts as a copy of a backup, so category, brand, size and condition are
+  already right. Change the title, description, price and photos (JPEG), then
+  press *Place*.
 - **Backups** — download as zip, or *Restore* to recreate a listing from a backup
   (your undo). Backups are cleaned up after 30 days; set it to 0 to keep them.
 - **Settings** — every option, applied immediately. Also where your Vinted login
@@ -52,14 +56,15 @@ how long your login is still valid.
 
 ### 1. Two folders on your NAS
 
-One for the login, one for backups, for example:
+One for the configuration (your Vinted login, settings, history), one for
+backups, for example:
 
 ```
-/share/CACHEDEV1_DATA/Docker/vinted-reposter/state
+/share/CACHEDEV1_DATA/Docker/vinted-reposter/config
 /share/CACHEDEV1_DATA/Docker/vinted-reposter/backups
 ```
 
-Only if you also run the Token Refresher: skip the first folder and use the
+Only if you also run the Token Refresher: skip the `config` folder and use the
 refresher's `state` folder instead. Both containers **must share it**, so they
 use one login and never get in each other's way.
 
@@ -89,7 +94,7 @@ services:
     ports:
       - 8095:8080
     volumes:
-      - /share/CACHEDEV1_DATA/Docker/vinted-reposter/state:/state
+      - /share/CACHEDEV1_DATA/Docker/vinted-reposter/config:/state
       - /share/CACHEDEV1_DATA/Docker/vinted-reposter/backups:/data/backups
 ```
 
