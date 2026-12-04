@@ -106,6 +106,19 @@
   dialog input[type=number] { padding:7px 10px; border:1px solid var(--line); border-radius:8px;
                               background:var(--bg); color:var(--fg); font-size:14px; }
   a { color:var(--accent); }
+  .draft { background:var(--card); border:1px solid var(--line); border-radius:10px;
+           padding:12px; margin-bottom:10px; }
+  .draft input[type=text], .draft input[type=number], .draft textarea {
+           width:100%; padding:7px 10px; border:1px solid var(--line); border-radius:8px;
+           background:var(--bg); color:var(--fg); font:inherit; font-size:14px; }
+  .draft .toolbar input[type=number] { width:110px; }
+  .draft .buttons { display:flex; gap:6px; flex-wrap:wrap; }
+  .thumbs { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:4px 0 8px; }
+  .thumbs figure { position:relative; margin:0; }
+  .thumbs img { width:64px; height:64px; object-fit:cover; border-radius:8px; display:block; }
+  .thumbs .x { position:absolute; top:-6px; right:-6px; width:22px; height:22px; border-radius:50%;
+               border:1px solid var(--line); background:var(--card); color:var(--danger);
+               cursor:pointer; line-height:18px; padding:0; }
   @media (max-width:560px) {
     .item { flex-wrap:wrap; } .item .buttons { width:100%; justify-content:flex-start; }
   }
@@ -145,6 +158,7 @@
 <main>
   <div class="tabs">
     <button data-tab="items" class="active">Listings</button>
+    <button data-tab="drafts">Drafts</button>
     <button data-tab="backups">Backups</button>
     <button data-tab="history">History</button>
     <button data-tab="settings">Settings</button>
@@ -179,6 +193,17 @@
       <button class="act" id="bulkClear">Clear</button>
     </div>
     <div id="items"></div>
+  </section>
+
+  <section id="tab-drafts" hidden>
+    <p class="hint">A draft is a listing that is not on Vinted yet. Start one from a backup: category,
+       brand, size and condition come along, and you change the title, description, price and
+       photos here. “Place” puts it on Vinted as a new listing, and the draft disappears.</p>
+    <div class="toolbar">
+      <select id="draftSource" class="sort" style="flex:1; min-width:0"></select>
+      <button class="act" id="draftNew">New draft</button>
+    </div>
+    <div id="drafts"></div>
   </section>
 
   <section id="tab-backups" hidden>
@@ -280,8 +305,9 @@ async function api(path, opts = {}) {
 // ---- tabs
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("active", x === b));
-  ["items", "backups", "history", "settings", "log"]
+  ["items", "drafts", "backups", "history", "settings", "log"]
     .forEach(t => $("#tab-" + t).hidden = t !== b.dataset.tab);
+  if (b.dataset.tab === "drafts") loadDrafts();
   if (b.dataset.tab === "backups") loadBackups();
   if (b.dataset.tab === "history") loadHistory();
   if (b.dataset.tab === "settings") { loadSettings(); loadCreds(); }
@@ -558,6 +584,113 @@ async function loadJobs() {
   if (active.length === 0 && window._hadActive) { window._hadActive = false; loadItems(true); }
   if (active.length) window._hadActive = true;
 }
+
+// ---- drafts
+async function loadDrafts() {
+  const {drafts, sources} = await api("/api/drafts");
+  $("#draftSource").innerHTML = sources.length
+    ? `<option value="">Start from the backup of…</option>` + sources.map(s =>
+        `<option value="${s.item_id}">${esc(s.title)} · ${esc(s.price)}</option>`).join("")
+    : `<option value="">No full backups yet</option>`;
+  const v = Date.now();                       // photo numbers shift after a delete
+  $("#drafts").innerHTML = drafts.length ? drafts.map(d => `
+    <div class="draft" data-id="${d.id}">
+      <div class="field"><label>Title</label>
+        <input type="text" data-f="title" value="${esc(d.title)}"></div>
+      <div class="field"><label>Description</label>
+        <textarea data-f="description" rows="5">${esc(d.description)}</textarea></div>
+      <div class="toolbar">
+        <label class="check">Price (€)
+          <input type="number" data-f="price" step="0.01" min="0.01" value="${d.price ?? ""}"></label>
+        <input type="text" data-f="note" placeholder="Note, only for you" value="${esc(d.note)}"
+               style="flex:1; min-width:160px">
+      </div>
+      <div class="thumbs">
+        ${Array.from({length: d.photos}, (_, k) => `
+          <figure><img src="/api/drafts/${d.id}/photo/${k + 1}?v=${v}" alt="">
+            <button class="x" title="Remove this photo"
+              onclick="draftPhotoDelete('${d.id}', ${k + 1})">×</button></figure>`).join("")}
+        <label class="act">Add photos
+          <input type="file" accept="image/jpeg" multiple hidden
+                 onchange="draftPhotosAdd('${d.id}', this.files)"></label>
+      </div>
+      <p class="hint">${d.photos}/20 photos${d.source_id ? ` · started from #${d.source_id}` : ""}
+        · ${new Date(d.created_at * 1000).toLocaleString()}</p>
+      <div class="buttons">
+        <button class="act" onclick="draftSave('${d.id}')">Save</button>
+        <button class="act danger" onclick="draftPlace('${d.id}')">Place</button>
+        <button class="act danger" onclick="draftDelete('${d.id}')">Delete</button>
+      </div>
+    </div>`).join("") : `<div class="empty">No drafts yet.</div>`;
+}
+
+function draftFields(id) {
+  const box = document.querySelector(`.draft[data-id="${id}"]`);
+  return Object.fromEntries([...box.querySelectorAll("[data-f]")].map(el => [el.dataset.f, el.value]));
+}
+
+async function draftSave(id, quiet) {
+  try {
+    await api(`/api/drafts/${id}`, {method: "PATCH", headers: {"Content-Type": "application/json"},
+                                    body: JSON.stringify(draftFields(id))});
+  } catch (e) {
+    alert("Could not save: " + e.message);
+    return false;
+  }
+  if (!quiet) loadDrafts();
+  return true;
+}
+
+async function draftPlace(id) {
+  if (!await draftSave(id, true)) return;
+  const q = STATUS.dry_run
+    ? "Dry run: write to the log what would be placed? Nothing goes to Vinted."
+    : "Put this draft on Vinted as a new listing?"
+      + (STATUS.manual_delay ? ` It waits ${STATUS.manual_delay} first.` : "");
+  if (!confirm(q)) return;
+  try {
+    await api(`/api/drafts/${id}/place`, {method: "POST"});
+    loadJobs();
+  } catch (e) {
+    alert("Cannot place it yet: " + e.message);
+  }
+}
+
+async function draftDelete(id) {
+  if (!confirm("Delete this draft and its photos? Vinted is not touched.")) return;
+  await api(`/api/drafts/${id}`, {method: "DELETE"});
+  loadDrafts();
+}
+
+async function draftPhotosAdd(id, files) {
+  if (!files.length || !await draftSave(id, true)) return;    // keep what was typed
+  const fd = new FormData();
+  [...files].forEach(f => fd.append("photos", f));
+  try {
+    await api(`/api/drafts/${id}/photos`, {method: "POST", body: fd});
+  } catch (e) {
+    alert("Could not add the photos: " + e.message);
+  }
+  loadDrafts();
+}
+
+async function draftPhotoDelete(id, n) {
+  if (!await draftSave(id, true)) return;
+  await api(`/api/drafts/${id}/photo/${n}`, {method: "DELETE"});
+  loadDrafts();
+}
+
+$("#draftNew").onclick = async () => {
+  const source = $("#draftSource").value;
+  if (!source) return alert("Pick a backup to start from.");
+  try {
+    await api("/api/drafts", {method: "POST", headers: {"Content-Type": "application/json"},
+                              body: JSON.stringify({source})});
+    loadDrafts();
+  } catch (e) {
+    alert("Could not create the draft: " + e.message);
+  }
+};
 
 // ---- backups
 async function loadBackups() {

@@ -1,6 +1,7 @@
 """Persistence: the activity log, the repost history and the on-disk backups."""
 import json
 import os
+import re
 import shutil
 import time
 from collections import deque
@@ -277,3 +278,156 @@ def _price_number(detail):
         return float(price)
     except (TypeError, ValueError):
         return None
+
+
+# ---- drafts --------------------------------------------------------------
+#
+# A draft is a listing that is not on Vinted yet, prepared to go up later:
+#   <BACKUP_DIR>/_drafts/<id>/draft.json   {"item": <editor shape>, "price", "note", ...}
+#   <BACKUP_DIR>/_drafts/<id>/photos/      001.jpg, 002.jpg, ...
+# It starts as a copy of a full backup, because category, brand, size and
+# condition are Vinted ids nobody types by hand; title, description, price and
+# photos are then changed on the page. The folder name is not all digits, so
+# list_backups(), pruning and delete_backup() never touch it.
+
+DRAFT_ID = re.compile(r"c\d{10,16}")
+MAX_PHOTOS = 20                     # Vinted's own limit per listing
+PHOTO_EXT = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def _drafts_root():
+    return os.path.join(config.BACKUP_DIR, "_drafts")
+
+
+def _draft_dir(draft_id):
+    if not DRAFT_ID.fullmatch(str(draft_id)):
+        raise ValueError(f"no such draft: {draft_id}")
+    return os.path.join(_drafts_root(), draft_id)
+
+
+def draft_photos(draft_id):
+    photo_dir = os.path.join(_draft_dir(draft_id), "photos")
+    if not os.path.isdir(photo_dir):
+        return []
+    return [os.path.join(photo_dir, n) for n in sorted(os.listdir(photo_dir))
+            if n.lower().endswith(PHOTO_EXT)]
+
+
+def load_draft(draft_id):
+    path = os.path.join(_draft_dir(draft_id), "draft.json")
+    try:
+        with open(path) as f:
+            draft = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+    return {**draft, "id": draft_id} if isinstance(draft, dict) and draft.get("item") else None
+
+
+def _save_draft(draft):
+    data = {k: v for k, v in draft.items() if k != "id"}
+    _atomic_write(os.path.join(_draft_dir(draft["id"]), "draft.json"), data)
+
+
+def draft_summary(draft):
+    item = draft["item"]
+    return {
+        "id": draft["id"],
+        "title": item.get("title") or "",
+        "description": item.get("description") or "",
+        "price": draft.get("price"),
+        "source_price": _price_number(item),
+        "note": draft.get("note") or "",
+        "source_id": draft.get("source_id"),
+        "created_at": draft.get("created_at"),
+        "photos": len(draft_photos(draft["id"])),
+    }
+
+
+def list_drafts():
+    if not os.path.isdir(_drafts_root()):
+        return []
+    out = []
+    for name in os.listdir(_drafts_root()):
+        if DRAFT_ID.fullmatch(name):
+            draft = load_draft(name)
+            if draft:
+                out.append(draft_summary(draft))
+    out.sort(key=lambda d: d.get("created_at") or 0, reverse=True)
+    return out
+
+
+def create_draft(source_id):
+    """A new draft, copied from the full backup of a listing."""
+    if not has_full_backup(source_id):
+        raise ValueError(f"#{source_id} has no full backup to start a draft from.")
+    item = load_backup(source_id)
+    draft_id = f"c{int(time.time() * 1000)}"
+    photo_dir = os.path.join(_draft_dir(draft_id), "photos")
+    os.makedirs(photo_dir)
+    for p in backup_photos(source_id):
+        shutil.copy2(p, photo_dir)
+    draft = {"id": draft_id, "item": item, "price": _price_number(item), "note": "",
+             "source_id": source_id, "created_at": int(time.time())}
+    _save_draft(draft)
+    log(f"Draft '{item.get('title')}' created from the backup of #{source_id}.")
+    return draft_summary(draft)
+
+
+def update_draft(draft_id, changes):
+    """Title, description, price and note. Raises ValueError on bad input."""
+    draft = load_draft(draft_id)
+    if not draft:
+        raise ValueError(f"no such draft: {draft_id}")
+    if "title" in changes:
+        title = str(changes["title"] or "").strip()
+        if not title:
+            raise ValueError("A draft needs a title.")
+        draft["item"]["title"] = title
+    if "description" in changes:
+        draft["item"]["description"] = str(changes["description"] or "").strip()
+    if "price" in changes:
+        raw = changes["price"]
+        if raw in (None, ""):
+            draft["price"] = None
+        else:
+            try:
+                price = round(float(raw), 2)
+            except (TypeError, ValueError):
+                raise ValueError(f"'{raw}' is not a price.")
+            if price <= 0:
+                raise ValueError("A price has to be above zero.")
+            draft["price"] = price
+    if "note" in changes:
+        draft["note"] = str(changes["note"] or "").strip()
+    _save_draft(draft)
+    return draft_summary(draft)
+
+
+def add_draft_photo(draft_id, blob):
+    """Append one photo. Only JPEG: that is what the upload to Vinted is labelled as."""
+    if not blob.startswith(b"\xff\xd8"):
+        raise ValueError("Only JPEG photos (.jpg) can be added.")
+    paths = draft_photos(draft_id)
+    if len(paths) >= MAX_PHOTOS:
+        raise ValueError(f"Vinted takes at most {MAX_PHOTOS} photos.")
+    last = max((int(os.path.splitext(os.path.basename(p))[0]) for p in paths
+                if os.path.splitext(os.path.basename(p))[0].isdigit()), default=0)
+    path = os.path.join(_draft_dir(draft_id), "photos", f"{last + 1:03d}.jpg")
+    with open(path + ".tmp", "wb") as f:
+        f.write(blob)
+    os.replace(path + ".tmp", path)
+
+
+def delete_draft_photo(draft_id, n):
+    paths = draft_photos(draft_id)
+    if n < 1 or n > len(paths):
+        raise ValueError("no such photo")
+    os.remove(paths[n - 1])
+
+
+def delete_draft(draft_id):
+    path = _draft_dir(draft_id)
+    if not os.path.isdir(path):
+        return False
+    shutil.rmtree(path)
+    return True

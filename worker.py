@@ -117,7 +117,7 @@ def _hold_back(job):
     to be gone or sold should say so at once instead of after a minute of
     waiting for a write that will not happen.
     """
-    if job["kind"] not in ("repost", "restore") or config.DRY_RUN:
+    if job["kind"] not in ("repost", "restore", "draft") or config.DRY_RUN:
         return
     delay = random.uniform(config.MANUAL_DELAY_MIN_SECONDS, config.MANUAL_DELAY_MAX_SECONDS)
     if delay <= 0:
@@ -142,6 +142,9 @@ def _run_job(job):
         elif kind == "restore":
             new_id = do_restore(client, job["item_id"], hold=hold)
             _set(job, message=f"restored as #{new_id}" if new_id else "dry run only")
+        elif kind == "draft":
+            new_id = do_place_draft(client, job["item_id"], hold=hold)
+            _set(job, message=f"placed as #{new_id}" if new_id else "dry run only")
         else:
             raise api.VintedError(f"unknown job kind {kind}")
         _set(job, status="done", finished=int(time.time()))
@@ -299,6 +302,52 @@ def do_repost(client, item_id, wanted_price=None, hold=None):
     return new_id
 
 
+def _list_from_disk(client, item, paths, price=None):
+    """Upload the photos on disk and create a listing from them. Returns the new id."""
+    temp_uuid = api.new_temp_uuid()
+    photo_ids = []
+    for i, p in enumerate(paths, 1):
+        with open(p, "rb") as f:
+            photo_ids.append(client.upload_photo(f.read(), temp_uuid, filename=f"photo{i}.jpg"))
+        time.sleep(random.uniform(1.0, 3.0))
+    return client.create_item(item, photo_ids, temp_uuid, price=price)
+
+
+def _ready_draft(draft_id):
+    draft = store.load_draft(draft_id)
+    if not draft:
+        raise api.VintedError(f"draft {draft_id} no longer exists")
+    if not draft.get("price"):
+        raise api.VintedError(f"draft '{draft['item'].get('title')}' has no price yet")
+    paths = store.draft_photos(draft_id)
+    if not paths:
+        raise api.VintedError(f"draft '{draft['item'].get('title')}' has no photos")
+    return draft, paths
+
+
+def do_place_draft(client, draft_id, hold=None):
+    """Put a draft on Vinted as a new listing. The draft is removed once it is up."""
+    draft, paths = _ready_draft(draft_id)
+    title = draft["item"].get("title") or "?"
+    if config.DRY_RUN:
+        log(f"DRY RUN: would place draft '{title}' at {draft['price']:.2f} "
+            f"with {len(paths)} photo(s).")
+        return None
+
+    if hold:
+        hold()
+        draft, paths = _ready_draft(draft_id)    # it may have been edited while we waited
+        title = draft["item"].get("title") or "?"
+
+    new_id = _list_from_disk(client, draft["item"], paths, price=draft["price"])
+    store.delete_draft(draft_id)
+    log(f"Draft '{title}' placed as new listing #{new_id}.")
+    notify.repost_done(draft.get("source_id") or "draft", title, new_id, " (from a draft)")
+    if on_wardrobe_changed:
+        on_wardrobe_changed()
+    return new_id
+
+
 def do_restore(client, item_id, wanted_price=None, hold=None, as_repost=False):
     """
     Re-create a listing from a backup. Deletes nothing.
@@ -330,14 +379,7 @@ def do_restore(client, item_id, wanted_price=None, hold=None, as_repost=False):
     if hold:
         hold()
 
-    temp_uuid = api.new_temp_uuid()
-    photo_ids = []
-    for i, p in enumerate(paths, 1):
-        with open(p, "rb") as f:
-            photo_ids.append(client.upload_photo(f.read(), temp_uuid, filename=f"photo{i}.jpg"))
-        time.sleep(random.uniform(1.0, 3.0))
-
-    new_id = client.create_item(detail, photo_ids, temp_uuid, price=new_price)
+    new_id = _list_from_disk(client, detail, paths, price=new_price)
     if as_repost:
         store.record_repost(item_id, new_id, title=title)
         log(f"Sold #{item_id} '{title}'{price_note} re-listed from its backup as "

@@ -53,6 +53,6 @@ services:
       # Only if you also run vinted-token-refresher: point this at ITS state
       # folder instead, and give both containers the same PUID/PGID, so they
       # share one login. Two separate copies of state.json kill each other's login.
-      - /share/CACHEDEV1_DATA/Docker/vinted-reposter/state:/state
+      - /share/CACHEDEV1_DATA/Docker/vinted-reposter/config:/state
       # Backups of your listings (JSON + original photos) live here.
       - /share/CACHEDEV1_DATA/Docker/vinted-reposter/backups:/data/backups

@@ -82,6 +82,7 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     PERMANENT_SESSION_LIFETIME=datetime.timedelta(days=SESSION_DAYS),
+    MAX_CONTENT_LENGTH=100 * 1024 * 1024,     # one batch of phone photos for a draft
 )
 
 
@@ -395,6 +396,92 @@ def api_backup_delete(item_id):
         return jsonify({"error": str(e)}), 400
     if not removed:
         return jsonify({"error": "no such backup"}), 404
+    return jsonify({"ok": True})
+
+
+# ---- drafts --------------------------------------------------------------
+
+def _draft(draft_id):
+    try:
+        return store.load_draft(draft_id)
+    except ValueError:
+        return None
+
+
+@app.get("/api/drafts")
+def api_drafts():
+    sources = [{"item_id": m["item_id"], "title": m.get("title"), "price": m.get("price")}
+               for m in store.list_backups() if store.has_full_backup(m["item_id"])]
+    return jsonify({"drafts": store.list_drafts(), "sources": sources})
+
+
+@app.post("/api/drafts")
+def api_draft_create():
+    try:
+        source = int((request.get_json(silent=True) or {}).get("source"))
+        return jsonify(store.create_draft(source))
+    except (TypeError, ValueError) as e:
+        return jsonify({"error": str(e) or "pick a backup to start from"}), 400
+
+
+@app.patch("/api/drafts/<draft_id>")
+def api_draft_update(draft_id):
+    if not _draft(draft_id):
+        return jsonify({"error": "no such draft"}), 404
+    try:
+        return jsonify(store.update_draft(draft_id, request.get_json(silent=True) or {}))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.get("/api/drafts/<draft_id>/photo/<int:n>")
+def api_draft_photo(draft_id, n):
+    paths = store.draft_photos(draft_id) if _draft(draft_id) else []
+    if n < 1 or n > len(paths):
+        return jsonify({"error": "no such photo"}), 404
+    return send_file(paths[n - 1])
+
+
+@app.post("/api/drafts/<draft_id>/photos")
+def api_draft_photo_add(draft_id):
+    if not _draft(draft_id):
+        return jsonify({"error": "no such draft"}), 404
+    try:
+        for f in request.files.getlist("photos"):
+            store.add_draft_photo(draft_id, f.read())
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify({"photos": len(store.draft_photos(draft_id))})
+
+
+@app.delete("/api/drafts/<draft_id>/photo/<int:n>")
+def api_draft_photo_delete(draft_id, n):
+    if not _draft(draft_id):
+        return jsonify({"error": "no such draft"}), 404
+    try:
+        store.delete_draft_photo(draft_id, n)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 404
+    return jsonify({"photos": len(store.draft_photos(draft_id))})
+
+
+@app.post("/api/drafts/<draft_id>/place")
+def api_draft_place(draft_id):
+    found = _draft(draft_id)
+    if not found:
+        return jsonify({"error": "no such draft"}), 404
+    try:
+        worker._ready_draft(draft_id)            # say what is missing now, not after the wait
+    except api.VintedError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify(worker.enqueue("draft", draft_id, found["item"].get("title")))
+
+
+@app.delete("/api/drafts/<draft_id>")
+def api_draft_delete(draft_id):
+    if not _draft(draft_id):
+        return jsonify({"error": "no such draft"}), 404
+    store.delete_draft(draft_id)
     return jsonify({"ok": True})
 
 
