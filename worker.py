@@ -105,6 +105,9 @@ def _set(job, **kw):
         job.update(kw)
 
 
+_last_manual_write = 0.0         # when the last held write was released
+
+
 def _hold_back(job):
     """
     Space out the writes you trigger by hand. Clicking Repost on five items is
@@ -117,9 +120,15 @@ def _hold_back(job):
     to be gone or sold should say so at once instead of after a minute of
     waiting for a write that will not happen.
     """
+    global _last_manual_write
     if job["kind"] not in ("repost", "restore", "draft") or config.DRY_RUN:
         return
     delay = random.uniform(config.MANUAL_DELAY_MIN_SECONDS, config.MANUAL_DELAY_MAX_SECONDS)
+    # The first of a batch only needs a short pause: the full wait is there to
+    # space writes apart, and there is no previous write to space it from.
+    if time.time() - _last_manual_write > config.MANUAL_DELAY_MAX_SECONDS:
+        delay = min(delay, random.uniform(1, 10))
+    _last_manual_write = time.time() + max(delay, 0)
     if delay <= 0:
         return
     _set(job, status="waiting", starts_at=int(time.time() + delay))
