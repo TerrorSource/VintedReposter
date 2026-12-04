@@ -289,15 +289,23 @@ class VintedClient:
         """
         if self._warmed:
             return
-        html = self.s.get(f"https://{self.locale}/items/new", timeout=self.timeout).text
-
-        match = re.search(r'CSRF_TOKEN\\?"\s*:\s*\\?"([0-9a-fA-F-]{36})', html)
+        # /items/new can bounce in a redirect loop (seen Dec 2026), so redirects
+        # are not followed; the home page carries the same token as a fallback.
+        match, seen = None, []
+        for path in ("/items/new", "/"):
+            r = self.s.get(f"https://{self.locale}{path}", timeout=self.timeout,
+                           allow_redirects=False)
+            self._harvest_cookies()
+            match = re.search(r'CSRF_TOKEN\\?"\s*:\s*\\?"([0-9a-fA-F-]{36})', r.text)
+            if match:
+                break
+            seen.append(f"{path} -> {r.status_code} {r.headers.get('location', '')}".strip())
         if match:
             self.s.headers["X-CSRF-Token"] = match.group(1)
         else:
             raise VintedError(
-                "could not find the CSRF token on /items/new -- writes will be "
-                "refused with access_denied. Vinted may have moved it again.")
+                f"could not find the CSRF token ({'; '.join(seen)}) -- writes will "
+                "be refused with access_denied. Vinted may have moved it again.")
 
         anon_id = self._cookie("anon_id") or self._token_claim("anid")
         if anon_id:
