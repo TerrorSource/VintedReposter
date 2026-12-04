@@ -33,8 +33,8 @@ Open `http://<your-nas-ip>:8095`. Six tabs:
 - **Listings** — your wardrobe. Per item: *Back up*, *Repost* or *Exclude*. Tick
   several to do them all. Repost asks for the price of the new listing (keep it,
   or take 5/10/20% off) and confirms that the old one will be deleted. A repost
-  waits a random 30–90 seconds before it runs, so clicks never reach Vinted as a
-  burst.
+  waits a random 30–90 seconds before it runs (the first of a batch only 1–10),
+  so clicks never reach Vinted as a burst.
   Sold items can be reposted too, as long as a full copy was made while they
   were still for sale: handy when you have the same thing twice. The container
   makes that copy by itself, once an hour, for every listing that has none yet.

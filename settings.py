@@ -40,8 +40,9 @@ SCHEMA = [
     dict(key="MANUAL_DELAY_MAX_SECONDS", type="int", group="Pacing", min=0, max=7200,
          label="Wait before a repost you click, maximum (seconds)",
          help="A random wait in this range before the repost is actually carried out, so a "
-              "burst of clicks does not arrive at Vinted as a burst. The queue shows the "
-              "countdown; other reposts wait their turn behind it."),
+              "burst of clicks does not arrive at Vinted as a burst. The first of a batch "
+              "waits only 1-10 seconds. The queue shows the countdown; other reposts wait "
+              "their turn behind it."),
     dict(key="BACKUP_RETENTION_DAYS", type="int", group="Pacing", min=0, max=3650,
          label="Delete backups after (days)",
          help="0 keeps them forever. Backing an item up again resets its clock."),
