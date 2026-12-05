@@ -5,133 +5,143 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vinted Reposter</title>
 <style>
+  /* look and layout follow MPManager: warm background, orange accent line, underlined tabs */
   :root {
-    --bg:#f6f7f9; --card:#fff; --fg:#15181d; --muted:#697386; --line:#e3e6ea;
-    --accent:#0b7285; --danger:#b02a37; --ok:#1a7f4b; --warn:#9a6700;
+    --bg:#f6f5f2; --card:#fff; --fg:#1f2328; --muted:#6b7280; --line:#e3e1dc;
+    --accent:#eda566; --blue:#2d6cdf; --danger:#c0392b; --ok:#1e7b4b; --warn:#9a6700;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg:#14171c; --card:#1c2027; --fg:#e8eaed; --muted:#9aa4b2; --line:#2b313a;
-            --accent:#3bb3c9; --danger:#f07178; --ok:#4ec98a; --warn:#e3b341; }
+    :root { --bg:#17181a; --card:#212327; --fg:#e8e8e6; --muted:#9aa0a8; --line:#33363b;
+            --blue:#6aa0ff; --danger:#ff7b6b; --ok:#5fd08f; --warn:#e3b341; }
   }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
-  header { position:sticky; top:0; z-index:5; background:var(--card); border-bottom:1px solid var(--line); padding:12px 16px; }
-  h1 { font-size:17px; margin:0 0 8px; }
-  .headrow { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
-  .headrow form { margin:0; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  a { color:var(--blue); text-decoration:none; } a:hover { text-decoration:underline; }
+  a.act, a.act:hover { text-decoration:none; }
+  header { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:12px 16px;
+           background:var(--card); border-bottom:3px solid var(--accent); }
+  h1 { font-size:18px; margin:0 auto 0 0; }
+  header form { margin:0; }
+  .logout { background:none; border:0; padding:0; font:inherit; color:var(--blue); cursor:pointer; }
+  .logout:hover { text-decoration:underline; }
   .badges { display:flex; flex-wrap:wrap; gap:6px; }
-  .badge { font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted); }
-  .badge.on { color:var(--ok); border-color:var(--ok); }
+  .badge { font-size:13px; padding:3px 10px; border-radius:99px; border:1px solid var(--line); color:var(--muted); }
+  .badge.on { color:var(--ok); }
   .badge.off { color:var(--muted); }
-  .badge.warn { color:var(--warn); border-color:var(--warn); }
-  .badge.bad { color:var(--danger); border-color:var(--danger); }
+  .badge.warn { background:var(--accent); color:#222; border-color:transparent; }
+  .badge.bad { color:var(--danger); }
+  .tabs { display:flex; gap:4px; padding:10px 16px 0; flex-wrap:wrap; }
+  .tabs button { background:none; border:0; border-bottom:2px solid transparent; padding:8px 12px;
+                 font:inherit; color:var(--muted); cursor:pointer; }
+  .tabs button.active { color:var(--fg); border-color:var(--accent); font-weight:600; }
   main { padding:16px; max-width:1100px; margin:0 auto; }
-  .tabs { display:flex; gap:4px; margin-bottom:14px; flex-wrap:wrap; }
-  .tabs button { background:none; border:1px solid var(--line); color:var(--muted); padding:6px 14px;
-                 border-radius:8px; cursor:pointer; font-size:14px; }
-  .tabs button.active { background:var(--accent); border-color:var(--accent); color:#fff; }
   .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
-  input[type=search] { flex:1; min-width:180px; padding:7px 10px; border:1px solid var(--line);
-                       border-radius:8px; background:var(--card); color:var(--fg); }
-  .act { border:1px solid var(--line); background:var(--card); color:var(--fg); text-decoration:none;
-         display:inline-block; padding:6px 12px; border-radius:8px; cursor:pointer; font-size:13px; }
-  .act:hover { border-color:var(--accent); color:var(--accent); }
-  .act.danger:hover { border-color:var(--danger); color:var(--danger); }
-  .act:disabled { opacity:.45; cursor:default; }
-  label.check { font-size:13px; color:var(--muted); display:flex; align-items:center; gap:6px;
+  input[type=search], select.sort { font:inherit; padding:6px 10px; border:1px solid var(--line);
+                       border-radius:6px; background:var(--card); color:var(--fg); }
+  input[type=search] { flex:1; min-width:180px; }
+  .act { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--fg); text-decoration:none;
+         display:inline-block; line-height:normal; padding:6px 12px; border-radius:6px; cursor:pointer; }
+  .act:hover { border-color:var(--blue); }
+  .act.primary { background:var(--blue); color:#fff; border-color:transparent; }
+  .act.primary:hover { filter:brightness(1.08); }
+  .act.danger { color:var(--danger); }
+  .act.danger:hover { border-color:var(--danger); }
+  .act:disabled { opacity:.5; cursor:default; }
+  label.check { font-size:14px; color:var(--muted); display:flex; align-items:center; gap:6px;
                 white-space:nowrap; }
-  select.sort { padding:7px 10px; border:1px solid var(--line); border-radius:8px;
-                background:var(--card); color:var(--fg); font-size:13px; }
-  .item { display:flex; gap:12px; align-items:center; background:var(--card); border:1px solid var(--line);
-          border-radius:10px; padding:10px; margin-bottom:8px; }
-  .item img { width:64px; height:64px; object-fit:cover; border-radius:8px; background:var(--line); flex:none; }
-  .item .meta { flex:1; min-width:0; }
+  .item { display:flex; flex-wrap:wrap; gap:12px; align-items:center; background:var(--card);
+          border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:8px; }
+  .item img { width:72px; height:72px; object-fit:cover; border-radius:6px; background:var(--line); flex:none; }
+  .item .meta { flex:1 1 320px; min-width:0; }
   .item .title { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .item .sub { font-size:12.5px; color:var(--muted); }
-  .item .buttons { display:flex; gap:6px; flex:none; flex-wrap:wrap; justify-content:flex-end; }
+  .item .sub { font-size:13px; color:var(--muted); }
+  .item .buttons { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; margin-left:auto; }
   .dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:5px; }
   .dot.queued { background:var(--muted); } .dot.running { background:var(--warn); }
   .dot.done { background:var(--ok); } .dot.error { background:var(--danger); }
   .dot.waiting { background:var(--accent); }
   .bulk { display:flex; gap:8px; align-items:center; flex-wrap:wrap; background:var(--card);
-          border:1px solid var(--accent); border-radius:10px; padding:8px 12px; margin-bottom:10px; }
-  .bulk[hidden] { display:none; }        /* an explicit display beats the hidden attribute */
-  .bulk span { font-size:13px; margin-right:4px; }
-  .item .pick { flex:none; width:18px; height:18px; }
-  .item .buttons .act.on { border-color:var(--warn); color:var(--warn); }
-  pre { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px;
+          border:1px solid var(--blue); border-radius:8px; padding:8px 12px; margin-bottom:10px; }
+  .bulk span { font-weight:600; margin-right:4px; }
+  .item .pick { flex:none; width:18px; height:18px; margin:0; }
+  .item .buttons .act.on { background:var(--accent); color:#222; border-color:transparent; }
+  pre { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px;
         overflow:auto; font-size:12.5px; max-height:65vh; margin:0;
         white-space:pre-wrap; word-break:break-word; }
   .empty { color:var(--muted); padding:24px 0; text-align:center; }
-  .jobs { margin-bottom:14px; }
-  .jobs .row { font-size:13px; padding:4px 0; border-bottom:1px solid var(--line); }
-  .hint { font-size:12.5px; color:var(--muted); margin:0 0 12px; }
+  .jobs:not(:empty) { background:var(--card); border:1px solid var(--line); border-radius:8px;
+                      padding:8px 14px; margin-bottom:12px; }
+  .jobs .row { font-size:14px; padding:4px 0; border-bottom:1px solid var(--line); }
+  .jobs .row:last-child { border-bottom:0; }
+  .hint { font-size:14px; color:var(--muted); margin:0 0 12px; }
   code { font-size:12px; background:var(--card); border:1px solid var(--line);
          border-radius:4px; padding:1px 5px; }
   .field { margin-bottom:12px; }
   .field label { display:block; font-size:13px; font-weight:600; margin-bottom:4px; }
-  .field textarea { width:100%; padding:8px 10px; border:1px solid var(--line);
-                    border-radius:8px; background:var(--card); color:var(--fg);
-                    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px;
-                    resize:vertical; }
+  .field textarea { width:100%; padding:8px; border:1px solid var(--line);
+                    border-radius:6px; background:var(--card); color:var(--fg);
+                    font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace; resize:vertical; }
   .stored { font-weight:400; font-size:12px; color:var(--ok); }
   .stored.missing { color:var(--warn); }
-  h2 { font-size:15px; margin:22px 0 8px; }
+  h2 { font-size:16px; margin:22px 0 8px; }
   h2:first-child { margin-top:0; }
-  fieldset { border:1px solid var(--line); border-radius:10px; padding:12px 14px 4px;
+  fieldset { border:1px solid var(--line); border-radius:8px; padding:12px 14px 4px;
              margin:0 0 12px; background:var(--card); }
-  legend { font-size:12px; color:var(--muted); padding:0 6px; text-transform:uppercase;
-           letter-spacing:.04em; }
+  legend { font-weight:600; padding:0 6px; }
   .row { display:flex; gap:14px; align-items:flex-start; padding:7px 0;
          border-bottom:1px solid var(--line); }
   .row:last-child { border-bottom:0; }
-  .row .lbl { flex:1; min-width:0; font-size:13.5px; }
-  .row .lbl small { display:block; color:var(--muted); font-size:12px; font-weight:400; }
+  .row .lbl { flex:1; min-width:0; font-size:14px; }
+  .row .lbl small { display:block; color:var(--muted); font-size:12.5px; font-weight:400; }
   .row .ctl { flex:none; width:230px; }
   .row .ctl input[type=text], .row .ctl input[type=number], .row .ctl input[type=password],
-  .row .ctl select { width:100%; padding:6px 8px; border:1px solid var(--line);
-                     border-radius:7px; background:var(--bg); color:var(--fg); font-size:13px; }
+  .row .ctl select { width:100%; font:inherit; padding:6px 10px; border:1px solid var(--line);
+                     border-radius:6px; background:var(--bg); color:var(--fg); }
   .row .ctl input[type=checkbox] { width:18px; height:18px; }
   details { margin-bottom:14px; }
-  summary { cursor:pointer; font-size:13px; color:var(--muted); }
+  summary { cursor:pointer; font-size:14px; color:var(--muted); }
   table.env { width:100%; border-collapse:collapse; margin-top:8px; font-size:12.5px; }
   table.env td { padding:3px 8px 3px 0; color:var(--muted); }
   table.env td:first-child { white-space:nowrap; color:var(--fg); }
   @media (max-width:560px) { .row { flex-wrap:wrap; } .row .ctl { width:100%; } }
-  dialog { border:1px solid var(--line); border-radius:12px; background:var(--card);
-           color:var(--fg); padding:18px 20px; max-width:460px; width:calc(100% - 32px); }
-  dialog::backdrop { background:rgba(0,0,0,.55); }
-  dialog h2 { margin-top:0; }
+  dialog { border:1px solid var(--line); border-radius:10px; background:var(--card);
+           color:var(--fg); padding:18px; max-width:460px; width:calc(100% - 32px); }
+  dialog::backdrop { background:rgba(0,0,0,.45); }
+  dialog h2 { margin:0 0 4px; }
   dialog .toolbar { margin-bottom:0; }
-  dialog input[type=number] { padding:7px 10px; border:1px solid var(--line); border-radius:8px;
-                              background:var(--bg); color:var(--fg); font-size:14px; }
-  a { color:var(--accent); }
-  .draft { background:var(--card); border:1px solid var(--line); border-radius:10px;
-           padding:12px; margin-bottom:10px; }
+  dialog input[type=number] { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:6px;
+                              background:var(--bg); color:var(--fg); }
+  .draft { background:var(--card); border:1px solid var(--line); border-radius:8px;
+           padding:14px; margin-bottom:12px; }
   .draft input[type=text], .draft input[type=number], .draft textarea {
-           width:100%; padding:7px 10px; border:1px solid var(--line); border-radius:8px;
-           background:var(--bg); color:var(--fg); font:inherit; font-size:14px; }
+           width:100%; padding:6px 10px; border:1px solid var(--line); border-radius:6px;
+           background:var(--bg); color:var(--fg); font:inherit; }
   .draft .toolbar input[type=number] { width:110px; }
   .draft .buttons { display:flex; gap:6px; flex-wrap:wrap; }
   .thumbs { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:4px 0 8px; }
   .thumbs figure { position:relative; margin:0; }
-  .thumbs img { width:64px; height:64px; object-fit:cover; border-radius:8px; display:block; }
+  .thumbs img { width:72px; height:72px; object-fit:cover; border-radius:6px; display:block; }
   .thumbs .x { position:absolute; top:-6px; right:-6px; width:22px; height:22px; border-radius:50%;
                border:1px solid var(--line); background:var(--card); color:var(--danger);
                cursor:pointer; line-height:18px; padding:0; }
-  @media (max-width:560px) {
-    .item { flex-wrap:wrap; } .item .buttons { width:100%; justify-content:flex-start; }
-  }
+  @media (max-width:640px) { .item .buttons { width:100%; justify-content:flex-start; margin-left:0; } }
 </style>
 </head>
 <body>
 <header>
-  <div class="headrow">
-    <h1>Vinted Reposter</h1>
-    {% if can_logout %}<form method="post" action="/logout"><button class="act">Log out</button></form>{% endif %}
-  </div>
+  <h1>Vinted Reposter</h1>
   <div class="badges" id="badges"></div>
+  {% if can_logout %}<form method="post" action="/logout"><button class="logout">Log out</button></form>{% endif %}
 </header>
+<nav class="tabs">
+  <button data-tab="items" class="active">Listings</button>
+  <button data-tab="drafts">Drafts</button>
+  <button data-tab="backups">Backups</button>
+  <button data-tab="history">History</button>
+  <button data-tab="settings">Settings</button>
+  <button data-tab="log">Log</button>
+</nav>
 
 <dialog id="repostDialog">
   <form method="dialog">
@@ -149,21 +159,13 @@
       <p class="hint" id="rdPriceNote"></p>
     </div>
     <div class="toolbar">
-      <button value="go" class="act danger" id="rdConfirm">Repost</button>
+      <button value="go" class="act primary" id="rdConfirm">Repost</button>
       <button value="cancel" class="act">Cancel</button>
     </div>
   </form>
 </dialog>
 
 <main>
-  <div class="tabs">
-    <button data-tab="items" class="active">Listings</button>
-    <button data-tab="drafts">Drafts</button>
-    <button data-tab="backups">Backups</button>
-    <button data-tab="history">History</button>
-    <button data-tab="settings">Settings</button>
-    <button data-tab="log">Log</button>
-  </div>
 
   <div id="jobs" class="jobs"></div>
 
@@ -182,14 +184,14 @@
       <label class="check"><input type="checkbox" id="showSold"> show sold</label>
       <label class="check"><input type="checkbox" id="onlyNoBackup"> without backup</label>
       <button class="act" id="reload">Reload</button>
-      <button class="act" id="backupAll">Back up all</button>
+      <button class="act primary" id="backupAll">Back up all</button>
     </div>
     <p class="hint" id="itemsHint"></p>
     <p class="hint" id="soldNote"></p>
     <div id="bulk" class="bulk" hidden>
       <span id="bulkCount"></span>
       <button class="act" id="bulkBackup">Back up selected</button>
-      <button class="act danger" id="bulkRepost">Repost selected</button>
+      <button class="act primary" id="bulkRepost">Repost selected</button>
       <button class="act" id="bulkClear">Clear</button>
     </div>
     <div id="items"></div>
@@ -201,7 +203,7 @@
        photos here. “Place” puts it on Vinted as a new listing, and the draft disappears.</p>
     <div class="toolbar">
       <select id="draftSource" class="sort" style="flex:1; min-width:0"></select>
-      <button class="act" id="draftNew">New draft</button>
+      <button class="act primary" id="draftNew">New draft</button>
     </div>
     <div id="drafts"></div>
   </section>
@@ -225,7 +227,7 @@
        compose no longer affects it.</p>
     <div id="settingsForm"></div>
     <div class="toolbar">
-      <button class="act" id="saveSettings">Save settings</button>
+      <button class="act primary" id="saveSettings">Save settings</button>
       <button class="act" id="testNotify">Send test message</button>
       <button class="act danger" id="resetSettings">Reset to docker-compose values</button>
     </div>
@@ -270,7 +272,7 @@
 
     <div class="toolbar">
       <button class="act" id="saveCreds">Save</button>
-      <button class="act" id="saveRefresh">Save &amp; refresh token</button>
+      <button class="act primary" id="saveRefresh">Save &amp; refresh token</button>
       <button class="act" id="refreshOnly">Refresh token now</button>
     </div>
     <p class="hint" id="credsMsg"></p>
@@ -426,7 +428,7 @@ function renderItems() {
       </div>
       <div class="buttons">
         <button class="act" onclick="backupItem(${i.id})">Back up</button>
-        <button class="act danger" onclick="repostItem(${i.id})"
+        <button class="act primary" onclick="repostItem(${i.id})"
           title="${i.sellable ? "" : i.full_backup ? "Sold: a new listing is created from the copy on disk"
                  : "Sold, and no full copy on disk to re-list from"}"
           ${i.sellable || i.full_backup ? "" : "disabled"}>Repost</button>
@@ -618,7 +620,7 @@ async function loadDrafts() {
         · ${new Date(d.created_at * 1000).toLocaleString()}</p>
       <div class="buttons">
         <button class="act" onclick="draftSave('${d.id}')">Save</button>
-        <button class="act danger" onclick="draftPlace('${d.id}')">Place</button>
+        <button class="act primary" onclick="draftPlace('${d.id}')">Place</button>
         <button class="act danger" onclick="draftDelete('${d.id}')">Delete</button>
       </div>
     </div>`).join("") : `<div class="empty">No drafts yet.</div>`;
