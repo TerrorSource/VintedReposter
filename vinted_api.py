@@ -340,16 +340,17 @@ class VintedClient:
         api_host = self.locale.replace("www.", "api.", 1)
         url = (f"https://{api_host}/shipping-estimation/external/catalogs/"
                f"{catalog_id}/package_sizes?upload_session_id={new_temp_uuid()}")
-        # This host knows the user only by the session cookie: without it the
-        # answer is the anonymous one, a lone French "Personnalisé".
-        body = self._request("GET", url, cookies={"access_token_web": self.access_token})
+        # This host picks the market from the Locale header alone (tested Dec
+        # 2026): without it the answer is France's, a lone "Personnalisé".
+        locale = self.s.headers.get("Accept-Language", "nl-NL").split(",")[0]
+        body = self._request("GET", url, headers={"Locale": locale})
         sizes = body.get("package_sizes") if isinstance(body, dict) else body
         if not (isinstance(sizes, list) and sizes):
             raise VintedError(f"no package sizes for catalog {catalog_id} in "
                               f"{json.dumps(body)[:300]}")
         if all(s.get("custom") for s in sizes):
-            raise VintedError("Vinted answered the package-size question as if we were "
-                              "logged out (only the custom option came back).")
+            raise VintedError("Vinted answered the package-size question for the wrong "
+                              "market (only the custom option came back).")
         return sizes
 
     def create_item(self, item, photo_ids, temp_uuid, price=None):
