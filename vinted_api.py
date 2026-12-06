@@ -354,6 +354,33 @@ class VintedClient:
         raise VintedError(f"could not read the package sizes of catalog {catalog_id}: "
                           + "; ".join(errors))
 
+    def find_package_size_paths(self, max_chunks=400):
+        """
+        Debug aid while the package-size route is unknown: the strings naming
+        package sizes in the listing editor's own scripts, which include the
+        API path the editor calls. Scripts come from Vinted's public asset CDN
+        and are fetched without our cookies or token.
+        """
+        page = self.s.get(f"https://{self.locale}/items/new", timeout=self.timeout,
+                          allow_redirects=False).text
+        cdn = new_session()
+        base = re.search(r'(https://[^"\'\s]+?/_next/)static/chunks/', page)
+        base = base.group(1) if base else ""
+        queue = list(dict.fromkeys(base + c for c in re.findall(r'static/chunks/[\w.~-]+\.js', page)))
+        seen, found = set(queue), set()
+        while queue and len(seen) <= max_chunks:
+            try:
+                js = cdn.get(queue.pop(0), timeout=self.timeout).text
+            except Exception:
+                continue
+            for c in re.findall(r'static/chunks/[\w.~-]+\.js', js):
+                if base + c not in seen:
+                    seen.add(base + c)
+                    queue.append(base + c)
+            found.update(m for m in re.findall(
+                r'["\'`]([^"\'`\s]{0,80}package_size[^"\'`\s]{0,80})["\'`]', js) if "/" in m)
+        return sorted(found), len(seen)
+
     def create_item(self, item, photo_ids, temp_uuid, price=None):
         """
         CONFIRMED against a live account. Creates a listing and returns its id.
