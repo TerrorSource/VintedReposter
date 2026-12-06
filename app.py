@@ -434,6 +434,27 @@ def api_draft_update(draft_id):
         return jsonify({"error": str(e)}), 400
 
 
+_package_sizes = {}      # catalog id -> (fetched at, sizes); they rarely change
+
+
+@app.get("/api/drafts/<draft_id>/package_sizes")
+def api_draft_package_sizes(draft_id):
+    """The shipping sizes Vinted offers for the draft's category, for the dropdown."""
+    draft = _draft(draft_id)
+    if not draft:
+        return jsonify({"error": "no such draft"}), 404
+    catalog_id = draft["item"].get("catalog_id")
+    cached = _package_sizes.get(catalog_id)
+    if not cached or time.time() - cached[0] > 3600:
+        try:
+            sizes = worker.get_client().package_sizes(catalog_id)
+        except UPSTREAM_ERRORS as e:
+            return jsonify({"error": str(e)}), 502
+        cached = _package_sizes[catalog_id] = (time.time(), [
+            {k: s.get(k) for k in ("id", "title", "name", "description")} for s in sizes])
+    return jsonify(cached[1])
+
+
 @app.get("/api/drafts/<draft_id>/photo/<int:n>")
 def api_draft_photo(draft_id, n):
     paths = store.draft_photos(draft_id) if _draft(draft_id) else []

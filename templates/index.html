@@ -114,10 +114,11 @@
                               background:var(--bg); color:var(--fg); }
   .draft { background:var(--card); border:1px solid var(--line); border-radius:8px;
            padding:14px; margin-bottom:12px; }
-  .draft input[type=text], .draft input[type=number], .draft textarea {
+  .draft input[type=text], .draft input[type=number], .draft textarea, .draft select {
            width:100%; padding:6px 10px; border:1px solid var(--line); border-radius:6px;
            background:var(--bg); color:var(--fg); font:inherit; }
   .draft .toolbar input[type=number] { width:110px; }
+  .draft .toolbar select { width:auto; }
   .draft .buttons { display:flex; gap:6px; flex-wrap:wrap; }
   .thumbs { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:4px 0 8px; }
   .thumbs figure { position:relative; margin:0; }
@@ -604,8 +605,9 @@ async function loadDrafts() {
       <div class="toolbar">
         <label class="check">Price (€)
           <input type="number" data-f="price" step="0.01" min="0.01" value="${d.price ?? ""}"></label>
-        <label class="check" title="Vinted's id for the shipping size; Place lists the ones the category offers">Package size
-          <input type="number" data-f="package_size_id" min="1" step="1" style="width:5em" value="${d.package_size_id ?? ""}"></label>
+        <label class="check">Package size
+          <select data-f="package_size_id" data-current="${d.package_size_id ?? ""}">
+            <option value="${d.package_size_id ?? ""}">Loading…</option></select></label>
         <input type="text" data-f="note" placeholder="Note, only for you" value="${esc(d.note)}"
                style="flex:1; min-width:160px">
       </div>
@@ -626,6 +628,22 @@ async function loadDrafts() {
         <button class="act danger" onclick="draftDelete('${d.id}')">Delete</button>
       </div>
     </div>`).join("") : `<div class="empty">No drafts yet.</div>`;
+  document.querySelectorAll('#drafts select[data-f="package_size_id"]').forEach(packageSizeOptions);
+}
+
+// Fill a draft's package-size dropdown with what Vinted offers for its category.
+async function packageSizeOptions(sel) {
+  const id = sel.closest(".draft").dataset.id, cur = sel.dataset.current;
+  try {
+    const sizes = await api(`/api/drafts/${id}/package_sizes`);
+    const offered = sizes.some(s => String(s.id) === cur);
+    sel.innerHTML = (offered ? "" : `<option value="">Choose…</option>`) + sizes.map(s =>
+      `<option value="${s.id}" title="${esc(s.description || "")}" ${String(s.id) === cur ? "selected" : ""}>
+        ${esc(s.name || s.title || s.id)}</option>`).join("");
+  } catch (e) {
+    sel.innerHTML = `<option value="${esc(cur)}">${cur ? "current (" + esc(cur) + ")" : "—"}</option>`;
+    sel.title = "Could not load the sizes from Vinted: " + e.message;
+  }
 }
 
 function draftFields(id) {
