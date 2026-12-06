@@ -604,6 +604,8 @@ async function loadDrafts() {
       <div class="toolbar">
         <label class="check">Price (€)
           <input type="number" data-f="price" step="0.01" min="0.01" value="${d.price ?? ""}"></label>
+        <label class="check" title="Vinted's id for the shipping size; Place lists the ones the category offers">Package size
+          <input type="number" data-f="package_size_id" min="1" step="1" style="width:5em" value="${d.package_size_id ?? ""}"></label>
         <input type="text" data-f="note" placeholder="Note, only for you" value="${esc(d.note)}"
                style="flex:1; min-width:160px">
       </div>

@@ -334,12 +334,6 @@ def _check_package_size(client, draft):
         sizes = client.package_sizes(item.get("catalog_id"))
     except api.VintedError as e:
         log(f"Package size not checked: {e}")     # the create call still validates it
-        try:
-            paths, scanned, hops = client.find_package_size_paths()
-            log(f"Package-size paths named in the listing editor ({hops}; {scanned} scripts scanned): "
-                + (", ".join(paths) or "none"))
-        except Exception as e2:
-            log(f"Could not scan the listing editor for package-size paths: {e2}")
         return
     current = item.get("package_size_id")
     if current in [s.get("id") for s in sizes]:
@@ -350,7 +344,7 @@ def _check_package_size(client, draft):
     if len(picks) != 1:
         raise api.VintedError(
             f"package size {current} is not offered for catalog {item.get('catalog_id')}. "
-            f"Vinted offers: {options}. Set one of these in the draft.")
+            f"Vinted offers: {options}. Put one of these ids under Package size in the draft.")
     item["package_size_id"] = picks[0]["id"]
     log(f"Package size {current} is not offered for catalog {item.get('catalog_id')}; "
         f"took Vinted's recommended {picks[0]['id']} = {picks[0].get('title')} "

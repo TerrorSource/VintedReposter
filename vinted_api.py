@@ -331,69 +331,21 @@ class VintedClient:
             raise VintedError(f"no photo id in upload response: {json.dumps(body)[:300]}")
         return photo_id
 
-    # Where the listing editor reads the shipping choices of a category.
-    # shortcut: path taken from third-party API wrappers, not yet confirmed
-    # against a live account; every candidate is tried and failures reported.
-    PACKAGE_SIZE_PATHS = ("/catalogs/{cid}/package_sizes",
-                          "/item_upload/catalogs/{cid}/package_sizes")
-
     def package_sizes(self, catalog_id):
-        """The package sizes Vinted offers for a category, as Vinted lists them."""
-        errors = []
-        for path in self.PACKAGE_SIZE_PATHS:
-            path = path.format(cid=catalog_id)
-            try:
-                body = self._request("GET", path)
-            except VintedError as e:
-                errors.append(str(e)[:160])
-                continue
-            sizes = body.get("package_sizes")
-            if isinstance(sizes, list) and sizes:
-                return sizes
-            errors.append(f"{path}: no package_sizes in {json.dumps(body)[:160]}")
-        raise VintedError(f"could not read the package sizes of catalog {catalog_id}: "
-                          + "; ".join(errors))
-
-    def find_package_size_paths(self, max_chunks=400):
         """
-        Debug aid while the package-size route is unknown: the strings naming
-        package sizes in the listing editor's own scripts, which include the
-        API path the editor calls. Scripts come from Vinted's public asset CDN
-        and are fetched without our cookies or token.
+        The package sizes Vinted offers for a category, as the listing editor
+        reads them (seen in the browser, Dec 2026). Lives on api.<tld>, not
+        under /api/v2.
         """
-        # Followed by hand: /items/new has bounced in a loop before.
-        url, hops = f"https://{self.locale}/items/new", []
-        for _ in range(5):
-            # A page load, not an API call: the page decides "logged in" from
-            # the access_token_web cookie alone, so it is sent explicitly here.
-            r = self.s.get(url, timeout=self.timeout, allow_redirects=False,
-                           cookies={"access_token_web": self.access_token},
-                           headers={"Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
-                                    "Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate",
-                                    "Sec-Fetch-Site": "none"})
-            hops.append(f"{url.split(self.locale)[-1]} -> {r.status_code}")
-            if not (300 <= r.status_code < 400 and r.headers.get("location")):
-                break
-            loc = r.headers["location"]
-            url = loc if loc.startswith("http") else f"https://{self.locale}{loc}"
-        page = r.text
-        cdn = new_session()
-        base = re.search(r'(https://[^"\'\s]+?/_next/)static/chunks/', page)
-        base = base.group(1) if base else "https://marketplace-web-assets.vinted.com/_next/"
-        queue = list(dict.fromkeys(base + c for c in re.findall(r'static/chunks/[\w.~-]+\.js', page)))
-        seen, found = set(queue), set()
-        while queue and len(seen) <= max_chunks:
-            try:
-                js = cdn.get(queue.pop(0), timeout=self.timeout).text
-            except Exception:
-                continue
-            for c in re.findall(r'static/chunks/[\w.~-]+\.js', js):
-                if base + c not in seen:
-                    seen.add(base + c)
-                    queue.append(base + c)
-            found.update(m for m in re.findall(
-                r'["\'`]([^"\'`\s]{0,80}package_size[^"\'`\s]{0,80})["\'`]', js) if "/" in m)
-        return sorted(found), len(seen), ", ".join(hops)
+        api_host = self.locale.replace("www.", "api.", 1)
+        url = (f"https://{api_host}/shipping-estimation/external/catalogs/"
+               f"{catalog_id}/package_sizes?upload_session_id={new_temp_uuid()}")
+        body = self._request("GET", url)
+        sizes = body.get("package_sizes") if isinstance(body, dict) else body
+        if not (isinstance(sizes, list) and sizes):
+            raise VintedError(f"no package sizes for catalog {catalog_id} in "
+                              f"{json.dumps(body)[:300]}")
+        return sizes
 
     def create_item(self, item, photo_ids, temp_uuid, price=None):
         """
