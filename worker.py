@@ -322,6 +322,35 @@ def _list_from_disk(client, item, paths, price=None):
     return client.create_item(item, photo_ids, temp_uuid, price=price)
 
 
+def _check_package_size(client, draft):
+    """
+    Make sure the draft's package size is one Vinted offers for its category.
+    The choice is Vinted's, never ours: a size it lists keeps, otherwise the
+    one it marks as recommended (or its only option) is taken. Anything else
+    stops with the options, so the user picks.
+    """
+    item = draft["item"]
+    try:
+        sizes = client.package_sizes(item.get("catalog_id"))
+    except api.VintedError as e:
+        log(f"Package size not checked: {e}")     # the create call still validates it
+        return
+    current = item.get("package_size_id")
+    if current in [s.get("id") for s in sizes]:
+        return
+    picks = sizes if len(sizes) == 1 else [
+        s for s in sizes if any(v is True for k, v in s.items() if "recommend" in k)]
+    options = ", ".join(f"{s.get('id')} = {s.get('title') or '?'}" for s in sizes)
+    if len(picks) != 1:
+        raise api.VintedError(
+            f"package size {current} is not offered for catalog {item.get('catalog_id')}. "
+            f"Vinted offers: {options}. Set one of these in the draft.")
+    item["package_size_id"] = picks[0]["id"]
+    log(f"Package size {current} is not offered for catalog {item.get('catalog_id')}; "
+        f"took Vinted's recommended {picks[0]['id']} = {picks[0].get('title')} "
+        f"(offered: {options}).")
+
+
 def _ready_draft(draft_id):
     draft = store.load_draft(draft_id)
     if not draft:
@@ -348,6 +377,7 @@ def do_place_draft(client, draft_id, hold=None):
         draft, paths = _ready_draft(draft_id)    # it may have been edited while we waited
         title = draft["item"].get("title") or "?"
 
+    _check_package_size(client, draft)
     new_id = _list_from_disk(client, draft["item"], paths, price=draft["price"])
     store.delete_draft(draft_id)
     log(f"Draft '{title}' placed as new listing #{new_id}.")

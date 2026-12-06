@@ -122,6 +122,8 @@ The container needs a few cookies from your browser. Easiest: install
 the [Token Refresher repo](https://github.com/TerrorSource/VintedTokenRefresher).
 Open the reposter page once in that browser and log in. Then on vinted.nl choose
 **Send to reposter…** from the Tampermonkey menu, enter the reposter's address, done.
+The script (2.2.0+) then removes the login cookies from your browser, so the browser
+cannot revoke the session it handed over; log in again for a separate session of your own.
 
 By hand instead: on vinted.nl press F12 → *Application* → *Cookies*, copy
 `refresh_token_web`, `access_token_web`, `datadome`, `v_udt` and `anon_id` into
