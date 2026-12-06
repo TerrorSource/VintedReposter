@@ -331,6 +331,29 @@ class VintedClient:
             raise VintedError(f"no photo id in upload response: {json.dumps(body)[:300]}")
         return photo_id
 
+    # Where the listing editor reads the shipping choices of a category.
+    # shortcut: path taken from third-party API wrappers, not yet confirmed
+    # against a live account; every candidate is tried and failures reported.
+    PACKAGE_SIZE_PATHS = ("/catalogs/{cid}/package_sizes",
+                          "/item_upload/catalogs/{cid}/package_sizes")
+
+    def package_sizes(self, catalog_id):
+        """The package sizes Vinted offers for a category, as Vinted lists them."""
+        errors = []
+        for path in self.PACKAGE_SIZE_PATHS:
+            path = path.format(cid=catalog_id)
+            try:
+                body = self._request("GET", path)
+            except VintedError as e:
+                errors.append(str(e)[:160])
+                continue
+            sizes = body.get("package_sizes")
+            if isinstance(sizes, list) and sizes:
+                return sizes
+            errors.append(f"{path}: no package_sizes in {json.dumps(body)[:160]}")
+        raise VintedError(f"could not read the package sizes of catalog {catalog_id}: "
+                          + "; ".join(errors))
+
     def create_item(self, item, photo_ids, temp_uuid, price=None):
         """
         CONFIRMED against a live account. Creates a listing and returns its id.
