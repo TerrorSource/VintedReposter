@@ -361,11 +361,19 @@ class VintedClient:
         API path the editor calls. Scripts come from Vinted's public asset CDN
         and are fetched without our cookies or token.
         """
-        page = self.s.get(f"https://{self.locale}/items/new", timeout=self.timeout,
-                          allow_redirects=False).text
+        # Followed by hand: /items/new has bounced in a loop before.
+        url, hops = f"https://{self.locale}/items/new", []
+        for _ in range(5):
+            r = self.s.get(url, timeout=self.timeout, allow_redirects=False)
+            hops.append(f"{url.split(self.locale)[-1]} -> {r.status_code}")
+            if not (300 <= r.status_code < 400 and r.headers.get("location")):
+                break
+            loc = r.headers["location"]
+            url = loc if loc.startswith("http") else f"https://{self.locale}{loc}"
+        page = r.text
         cdn = new_session()
         base = re.search(r'(https://[^"\'\s]+?/_next/)static/chunks/', page)
-        base = base.group(1) if base else ""
+        base = base.group(1) if base else "https://marketplace-web-assets.vinted.com/_next/"
         queue = list(dict.fromkeys(base + c for c in re.findall(r'static/chunks/[\w.~-]+\.js', page)))
         seen, found = set(queue), set()
         while queue and len(seen) <= max_chunks:
@@ -379,7 +387,7 @@ class VintedClient:
                     queue.append(base + c)
             found.update(m for m in re.findall(
                 r'["\'`]([^"\'`\s]{0,80}package_size[^"\'`\s]{0,80})["\'`]', js) if "/" in m)
-        return sorted(found), len(seen)
+        return sorted(found), len(seen), ", ".join(hops)
 
     def create_item(self, item, photo_ids, temp_uuid, price=None):
         """

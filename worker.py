@@ -335,8 +335,8 @@ def _check_package_size(client, draft):
     except api.VintedError as e:
         log(f"Package size not checked: {e}")     # the create call still validates it
         try:
-            paths, scanned = client.find_package_size_paths()
-            log(f"Package-size paths named in the listing editor ({scanned} scripts scanned): "
+            paths, scanned, hops = client.find_package_size_paths()
+            log(f"Package-size paths named in the listing editor ({hops}; {scanned} scripts scanned): "
                 + (", ".join(paths) or "none"))
         except Exception as e2:
             log(f"Could not scan the listing editor for package-size paths: {e2}")
