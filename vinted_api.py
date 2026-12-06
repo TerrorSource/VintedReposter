@@ -364,7 +364,13 @@ class VintedClient:
         # Followed by hand: /items/new has bounced in a loop before.
         url, hops = f"https://{self.locale}/items/new", []
         for _ in range(5):
-            r = self.s.get(url, timeout=self.timeout, allow_redirects=False)
+            # A page load, not an API call: the page decides "logged in" from
+            # the access_token_web cookie alone, so it is sent explicitly here.
+            r = self.s.get(url, timeout=self.timeout, allow_redirects=False,
+                           cookies={"access_token_web": self.access_token},
+                           headers={"Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
+                                    "Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate",
+                                    "Sec-Fetch-Site": "none"})
             hops.append(f"{url.split(self.locale)[-1]} -> {r.status_code}")
             if not (300 <= r.status_code < 400 and r.headers.get("location")):
                 break
