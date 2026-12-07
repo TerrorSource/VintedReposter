@@ -314,12 +314,19 @@ def do_repost(client, item_id, wanted_price=None, hold=None):
 def _list_from_disk(client, item, paths, price=None):
     """Upload the photos on disk and create a listing from them. Returns the new id."""
     temp_uuid = api.new_temp_uuid()
-    photo_ids = []
+    photo_ids, stored = [], []
     for i, p in enumerate(paths, 1):
         with open(p, "rb") as f:
             photo_ids.append(client.upload_photo(f.read(), temp_uuid, filename=f"photo{i}.jpg"))
+        stored.append({k: v for k, v in client.last_photo.items()
+                       if "url" not in k and not isinstance(v, (list, dict))})
         time.sleep(random.uniform(1.0, 3.0))
-    return client.create_item(item, photo_ids, temp_uuid, price=price)
+    try:
+        return client.create_item(item, photo_ids, temp_uuid, price=price)
+    except api.VintedError as e:
+        # Vinted's "code 52" (too few photos) says nothing about which photo it dropped
+        raise api.VintedError(f"{e} -- temp_uuid {temp_uuid}, photos as Vinted stored "
+                              f"them: {stored}") from e
 
 
 def _check_package_size(client, draft):
