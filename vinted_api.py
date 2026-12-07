@@ -326,7 +326,8 @@ class VintedClient:
             "POST", config.PHOTO_UPLOAD_PATH,
             **multipart_kwargs({"photo[file]": (filename, image_bytes, "image/jpeg")},
                                {"photo[type]": "item", "photo[temp_uuid]": temp_uuid}))
-        photo_id = (body.get("photo") or body).get("id")
+        self.last_photo = body.get("photo") or body     # what Vinted made of it, for errors
+        photo_id = self.last_photo.get("id")
         if not photo_id:
             raise VintedError(f"no photo id in upload response: {json.dumps(body)[:300]}")
         return photo_id
