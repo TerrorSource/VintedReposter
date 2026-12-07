@@ -200,8 +200,8 @@
 
   <section id="tab-drafts" hidden>
     <p class="hint">A draft is a listing that is not on Vinted yet. Start one from a backup: category,
-       brand, size and condition come along, and you change the title, description, price and
-       photos here. “Place” puts it on Vinted as a new listing, and the draft disappears.</p>
+       brand, size and condition come along, and you change the title, description, price,
+       package size, colour and photos here. “Place” puts it on Vinted as a new listing, and the draft disappears.</p>
     <div class="toolbar">
       <select id="draftSource" class="sort" style="flex:1; min-width:0"></select>
       <button class="act primary" id="draftNew">New draft</button>
@@ -608,6 +608,8 @@ async function loadDrafts() {
         <label class="check">Package size
           <select data-f="package_size_id" data-current="${d.package_size_id ?? ""}">
             <option value="${d.package_size_id ?? ""}">Loading…</option></select></label>
+        <label class="check">Colour
+          <select data-f="color1_id">${colourOptions(d.color1_id)}</select></label>
         <input type="text" data-f="note" placeholder="Note, only for you" value="${esc(d.note)}"
                style="flex:1; min-width:160px">
       </div>
@@ -632,6 +634,18 @@ async function loadDrafts() {
 }
 
 // Fill a draft's package-size dropdown with what Vinted offers for its category.
+// Vinted's colour list (public GET /api/v2/colors, Dec 2026), in its own order.
+const COLOURS = [[1,"Zwart"],[3,"Grijs"],[12,"Wit"],[20,"Crème"],[4,"Beige"],[21,"Pasteloranje"],
+  [11,"Oranje"],[22,"Koraal"],[7,"Rood"],[23,"Wijnrood"],[5,"Roze"],[24,"Lichtroze"],[6,"Paars"],
+  [25,"Lila"],[26,"Lichtblauw"],[9,"Blauw"],[27,"Marineblauw"],[17,"Turquoise"],[30,"Mintgroen"],
+  [10,"Groen"],[28,"Donkergroen"],[16,"Khaki"],[2,"Bruin"],[29,"Mosterdgeel"],[8,"Geel"],
+  [13,"Zilver"],[14,"Goud"],[15,"Meerkleurig"],[32,"Transparant"]];
+function colourOptions(cur) {
+  const known = cur == null || COLOURS.some(([id]) => id === cur);
+  return `<option value="">—</option>` + (known ? "" : `<option value="${esc(cur)}" selected>${esc(cur)}</option>`) +
+    COLOURS.map(([id, name]) => `<option value="${id}" ${id === cur ? "selected" : ""}>${name}</option>`).join("");
+}
+
 async function packageSizeOptions(sel) {
   const id = sel.closest(".draft").dataset.id, cur = sel.dataset.current;
   try {

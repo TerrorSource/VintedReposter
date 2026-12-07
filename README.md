@@ -40,8 +40,8 @@ Open `http://<your-nas-ip>:8095`. Six tabs:
   makes that copy by itself, once an hour, for every listing that has none yet.
 - **Drafts** — prepare listings now and put them on Vinted later. A draft
   starts as a copy of a backup, so category, brand, size and condition are
-  already right. Change the title, description, price and photos (JPEG), then
-  press *Place*.
+  already right. Change the title, description, price, package size, colour and
+  photos (JPEG), then press *Place*.
 - **Backups** — download as zip, or *Restore* to recreate a listing from a backup
   (your undo). Backups are cleaned up after 30 days; set it to 0 to keep them.
 - **Settings** — every option, applied immediately. Also where your Vinted login

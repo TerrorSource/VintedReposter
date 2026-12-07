@@ -338,6 +338,7 @@ def draft_summary(draft):
         "source_price": _price_number(item),
         "note": draft.get("note") or "",
         "package_size_id": item.get("package_size_id"),
+        "color1_id": item.get("color1_id"),
         "source_id": draft.get("source_id"),
         "created_at": draft.get("created_at"),
         "photos": len(draft_photos(draft["id"])),
@@ -375,7 +376,7 @@ def create_draft(source_id):
 
 
 def update_draft(draft_id, changes):
-    """Title, description, price, note and package size. Raises ValueError on bad input."""
+    """Title, description, price, note, package size and colour. Raises ValueError on bad input."""
     draft = load_draft(draft_id)
     if not draft:
         raise ValueError(f"no such draft: {draft_id}")
@@ -400,12 +401,13 @@ def update_draft(draft_id, changes):
             draft["price"] = price
     if "note" in changes:
         draft["note"] = str(changes["note"] or "").strip()
-    if "package_size_id" in changes:
-        raw = changes["package_size_id"]
-        try:
-            draft["item"]["package_size_id"] = None if raw in (None, "") else int(raw)
-        except (TypeError, ValueError):
-            raise ValueError(f"'{raw}' is not a package size id.")
+    for field, what in (("package_size_id", "package size"), ("color1_id", "colour")):
+        if field in changes:
+            raw = changes[field]
+            try:
+                draft["item"][field] = None if raw in (None, "") else int(raw)
+            except (TypeError, ValueError):
+                raise ValueError(f"'{raw}' is not a {what} id.")
     _save_draft(draft)
     return draft_summary(draft)
 
