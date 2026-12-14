@@ -2,7 +2,7 @@ FROM python:3.11-slim
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY config.py settings.py auth.py notify.py vinted_api.py store.py worker.py search.py watcher.py mcp_server.py app.py reposter.py healthcheck.py ./
+COPY config.py settings.py auth.py notify.py vinted_api.py store.py worker.py search.py watcher.py pictures.py mcp_server.py app.py reposter.py healthcheck.py ./
 COPY templates ./templates
 # readable for whatever PUID the container is told to run as
 RUN chmod -R a+rX /app

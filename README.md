@@ -174,6 +174,10 @@ An assistant can search Vinted, read listings and manage your watches for you: *
 a green wool coat under €40, as good as new, and keep an eye on it"*. It connects to
 an address under **Settings → Claude and ChatGPT** (an MCP server).
 
+It can also look at the photos: a search can come with numbered contact sheets of the
+main photos, and a listing with its own photos, for when a title does not say what it is.
+Those come from Vinted's photo server and do not use up searches.
+
 It cannot reach your Vinted account: no reposting, placing, buying or messages. Anyone
 who has the address can use it, so treat it like a password. *New address* ends the old one.
 
@@ -223,7 +227,7 @@ Python + Flask, served by waitress, talking to Vinted's `/api/v2` endpoints via
   empty `400`.
 
 Searching lives in `search.py` (anonymous, `api.vinted.nl/svc-catalogue/items`) and
-`watcher.py`; `mcp_server.py` offers both to assistants. Vinted ignores a filter name it does not know and answers with unfiltered
+`watcher.py`; `mcp_server.py` offers both to assistants, with photos from `pictures.py`. Vinted ignores a filter name it does not know and answers with unfiltered
 results, so check the results after a change. `python test_watcher.py` and
 `python test_mcp.py` check the rest without touching Vinted.
 

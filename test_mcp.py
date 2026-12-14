@@ -1,4 +1,6 @@
 """Self-check for the MCP endpoint, without touching Vinted: python test_mcp.py"""
+import base64
+import io
 import json
 import os
 import tempfile
@@ -72,6 +74,36 @@ watch, = call("list_watches")["watches"]
 assert watch["on"] is False and watch["only_from"] == ["NL"]
 assert call("change_watch", id=new["id"], action="delete") == {"ok": True} and not call("list_watches")["watches"]
 assert "no watch" in call("change_watch", id="w1", action="resume")
+
+# --- photos, from a stand-in for Vinted's photo server
+import pictures                     # noqa: E402
+from PIL import Image               # noqa: E402
+
+real_fetch, fetched = pictures._fetch, []
+assert real_fetch("https://evil.example/a.jpg") is None and real_fetch("http://images1.vinted.net/a.jpg") is None
+pictures._fetch = lambda url: fetched.append(url) or (None if url == "gone" else Image.new("RGB", (60, 80), "red"))
+
+
+def full(tool, **args):
+    return rpc("tools/call", {"name": tool, "arguments": args}).json["result"]
+
+
+shown = full("search_vinted", text="iphone", photos=True)
+answer, sheet = json.loads(shown["content"][0]["text"]), shown["content"][1]
+assert [x["n"] for x in answer["listings"]] == [1, 2] and fetched == ["x", "x"] and len(shown["content"]) == 2
+assert sheet["type"] == "image" and sheet["mimeType"] == "image/jpeg"
+assert Image.open(io.BytesIO(base64.b64decode(sheet["data"]))).size == (2 * pictures.TILE[0], pictures.TILE[1])
+assert len(full("search_vinted", text="iphone")["content"]) == 1          # no photos unless asked
+assert len(pictures.sheets(["x"] * 30)) == 2                               # 24 to a sheet
+
+search.listing = lambda i: {"id": i, "title": "t", "photo": "a", "photos": ["a", "gone", "c", "d"]}
+fetched.clear()
+got = full("get_listing", id=5)
+about = json.loads(got["content"][0]["text"])
+assert about["photo_count"] == 4 and about["photos_shown"] == 2 and "photos" not in about
+assert fetched == ["a", "gone", "c"] and len(got["content"]) == 3          # three asked for, one could not be had
+assert len(full("get_listing", id=5, photos=0)["content"]) == 1
+assert full("get_listing", id=5, photos="many")["isError"]
 
 # --- every tab is a page: it survives a reload and a login, and nothing else is one
 visitor = app.app.test_client()
