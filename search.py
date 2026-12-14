@@ -1,0 +1,305 @@
+"""
+Searching Vinted's public catalogue, without your account.
+
+Everything here runs on an anonymous session of its own: no login cookie, no
+bearer token, nothing out of state.json. A search Vinted refuses can therefore
+never cost you the login the reposter lives on. What the two do share is your IP
+address, so requests are spaced out and a refusal is not argued with.
+
+Found in the web app in December 2026. Vinted ignores a parameter it does not
+know and then answers 200 with unfiltered results, so check the results, not the
+status code, when you change anything about the filters.
+"""
+import functools
+import json
+import re
+import threading
+import time
+from urllib.parse import parse_qs, urlsplit
+
+import config
+import vinted_api as api
+
+GAP_SECONDS = 1.5            # between any two requests made here
+ORDERS = ("newest_first", "relevance", "price_low_to_high", "price_high_to_low")
+
+# In a vinted.nl link, but they do not narrow the results down.
+LINK_NOISE = {"search_text", "price_from", "price_to", "currency", "order", "page", "time",
+              "search_id", "search_start_at", "referrer", "catalog_from", "disable_search_saving"}
+
+
+class Blocked(api.VintedError):
+    """Vinted refuses the anonymous session, also after starting a new one."""
+
+
+_lock = threading.Lock()     # the web threads and the watcher share one session
+_session = None
+_last_request = 0.0
+
+
+def _send(session, url, params=None):
+    global _last_request
+    time.sleep(max(0.0, _last_request + GAP_SECONDS - time.time()))
+    try:
+        return session.get(url, params=params, timeout=30)
+    except api.requests.exceptions.RequestException as e:
+        raise api.VintedError(f"could not reach Vinted: {e}") from e
+    finally:
+        _last_request = time.time()
+
+
+def _get(url, params=None):
+    """GET as an anonymous visitor. The visitor cookies come from the home page."""
+    global _session
+    with _lock:
+        for _ in range(2):           # they expire after two hours: once more with new ones
+            if _session is None:
+                fresh = api.new_session()
+                fresh.headers.update({"Accept-Language": "nl-NL,nl;q=0.9,en;q=0.8",
+                                      "Locale": "nl-NL"})
+                r = _send(fresh, f"https://{config.LOCALE}/")
+                if r.status_code >= 400:
+                    raise Blocked(f"{r.status_code} on the Vinted home page")
+                _session = fresh
+            r = _send(_session, url, params)
+            if r.status_code not in (401, 403):
+                break
+            _session = None
+    path = urlsplit(url).path
+    if r.status_code in (401, 403, 429):
+        raise Blocked(f"{r.status_code} on {path}: Vinted refuses the search")
+    if r.status_code >= 400:
+        raise api.VintedError(f"{r.status_code} on {path}: {r.text[:200]}")
+    return r
+
+
+def _get_json(url, params=None):
+    try:
+        return _get(url, params).json()
+    except ValueError as e:
+        raise api.VintedError(f"non-JSON answer on {urlsplit(url).path}") from e
+
+
+# ---- a search, as the page sends it and a watch stores it ----------------
+
+def _price(value):
+    if value in (None, ""):
+        return None
+    try:
+        number = round(float(value), 2)
+    except (TypeError, ValueError):
+        raise ValueError(f"'{value}' is not a price.")
+    if not 0 <= number < 1e6:                     # also refuses nan
+        raise ValueError(f"'{value}' is not a price.")
+    return number
+
+
+def _words(value):
+    parts = value if isinstance(value, list) else str(value or "").split(",")
+    return [str(p).strip() for p in parts if str(p).strip()]
+
+
+def clean(raw):
+    """A checked copy of a search. Raises ValueError with something readable."""
+    raw = raw if isinstance(raw, dict) else {}
+    filters = {}
+    for kind, picks in (raw.get("filters") or {}).items():
+        if not re.fullmatch(r"[a-z_]{1,40}", kind):
+            raise ValueError(f"'{kind}' is not a filter.")
+        try:
+            chosen = {int(p["id"]): str(p.get("title") or f"{kind} #{p['id']}")[:200] for p in picks}
+        except (TypeError, KeyError, ValueError, AttributeError):
+            raise ValueError(f"The {kind} filter is malformed.")
+        if chosen:
+            filters[kind] = [{"id": i, "title": t} for i, t in chosen.items()]
+    countries = [c.upper() for c in _words(raw.get("countries"))]
+    for c in countries:
+        if not re.fullmatch(r"[A-Z]{2}", c):
+            raise ValueError(f"'{c}' is not a country code; use two letters, like NL or BE.")
+    spec = {
+        "text": str(raw.get("text") or "").strip()[:200],
+        "price_from": _price(raw.get("price_from")),
+        "price_to": _price(raw.get("price_to")),
+        "filters": filters,
+        "strict": bool(raw.get("strict")),
+        "exclude": _words(raw.get("exclude")),
+        "countries": countries,
+    }
+    if not spec["text"] and not filters:
+        raise ValueError("Enter something to search for, or pick a filter.")
+    return spec
+
+
+def title(spec):
+    """A short name for a search: its words, its filters, its price range."""
+    parts = [spec["text"]] if spec["text"] else []
+    parts += [p["title"].split(" › ")[-1] for picks in spec["filters"].values() for p in picks]
+    low, high = spec["price_from"], spec["price_to"]
+    if low is not None or high is not None:
+        parts.append(f"€{low or 0:g}–{high:g}" if high is not None else f"from €{low:g}")
+    return " · ".join(parts)
+
+
+def parse_link(link):
+    """
+    The search behind a link copied from vinted.nl's address bar, plus the names
+    of any filters in it that could not be taken over.
+    """
+    parts = urlsplit(str(link or "").strip())
+    if not re.fullmatch(r"(www\.)?vinted\.[a-z.]{2,6}", parts.hostname or ""):
+        raise ValueError("That is not a Vinted link.")
+    ids, ignored = {}, []
+    query = parse_qs(parts.query)
+    for key, values in query.items():
+        name = key.removesuffix("[]")
+        kind = "catalog" if name in ("catalog", "catalog_ids") else name.removesuffix("_ids")
+        found = [int(x) for v in values for x in v.split(",") if x.strip().isdigit()]
+        if name in LINK_NOISE:
+            continue
+        if (kind == "catalog" or name.endswith("_ids")) and found:
+            ids.setdefault(kind, []).extend(found)
+        else:
+            ignored.append(name)
+    for kind in ("catalog", "brand"):              # /catalog/3667-telefoonhoesjes
+        in_path = re.match(rf"/{kind}/(\d+)", parts.path)
+        if in_path and kind not in ids:
+            ids[kind] = [int(in_path.group(1))]
+    spec = clean({
+        "text": query.get("search_text", [""])[0],
+        "price_from": query.get("price_from", [""])[0],
+        "price_to": query.get("price_to", [""])[0],
+        "filters": {kind: [{"id": i, "title": _name(kind, i)} for i in found]
+                    for kind, found in ids.items()},
+    })
+    return spec, ignored
+
+
+# ---- searching -----------------------------------------------------------
+
+def _amount(value):
+    return float(value["amount"]) if value else None
+
+
+def _summary(item):
+    box, photo, user = item.get("item_box") or {}, item.get("photo") or {}, item.get("user") or {}
+    thumbs = {t.get("type"): t.get("url") for t in photo.get("thumbnails") or []}
+    return {
+        "id": item["id"],
+        "title": item.get("title") or "",
+        "url": f"https://{config.LOCALE}{item.get('url') or '/items/%s' % item['id']}",
+        "price": _amount(item.get("price")),
+        "total": _amount(item.get("total_item_price")),      # with buyer protection
+        "detail": box.get("second_line") or "",              # size and condition
+        "label": box.get("accessibility_label") or "",       # title, brand, model, size...
+        "thumb": thumbs.get("thumb310x430") or photo.get("url"),
+        "photo": photo.get("url"),
+        "seller": user.get("login") or "",
+        "seller_id": user.get("id"),
+        "promoted": bool(item.get("promoted")),
+    }
+
+
+def search(spec, page=1, per_page=96, order="newest_first"):
+    params = {"page": page, "per_page": per_page, "order": order, "currency": "EUR"}
+    if spec["text"]:
+        params["search_text"] = spec["text"]
+    for key in ("price_from", "price_to"):
+        if spec[key] is not None:
+            params[key] = spec[key]
+    for kind, picks in spec["filters"].items():
+        params[f"attribute_ids[{kind}]"] = ",".join(str(p["id"]) for p in picks)
+    host = config.LOCALE.replace("www.", "api.", 1)
+    body = _get_json(f"https://{host}/svc-catalogue/items", params)
+    pages = body.get("pagination") or {}
+    return {"items": [_summary(i) for i in body.get("items") or []],
+            "total": pages.get("total_entries"), "pages": pages.get("total_pages") or 1}
+
+
+def matches(spec, item):
+    """Vinted's search is fuzzy ("iphone air case" also finds AirPods); this is not."""
+    text = f"{item['title']} {item['label']}".lower()
+    if any(word.lower() in text for word in spec["exclude"]):
+        return False
+    return not spec["strict"] or all(word in text for word in spec["text"].lower().split())
+
+
+@functools.lru_cache(maxsize=4096)
+def seller_country(user_id):
+    """Two-letter country of a seller. Not in the search results, so one request each."""
+    try:
+        body = _get_json(f"https://{config.LOCALE}/api/v2/users/{user_id}")
+    except api.VintedError as e:
+        if not str(e).startswith("404"):
+            raise
+        return ""                                # account gone: never going to be known
+    return (body.get("user") or {}).get("country_iso_code") or ""
+
+
+# ---- names for the numbers ------------------------------------------------
+
+def _daily(load):
+    """Keep a list that rarely changes for a day. A failed load is not kept."""
+    kept = {}
+
+    @functools.wraps(load)
+    def wrapper():
+        if not kept or time.time() - kept["at"] > 86400:
+            kept.update(value=load(), at=time.time())
+        return kept["value"]
+    return wrapper
+
+
+@_daily
+def categories():
+    """[{id, title}] of the whole tree, title being the full path."""
+    page = _get(f"https://{config.LOCALE}/catalog").text
+    # Next.js streams its data as string fragments; the tree is JSON inside them
+    data = "".join(json.loads(s) for s in
+                   re.findall(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)', page))
+    start = data.find('"catalogTree":[')
+    if start < 0:
+        raise api.VintedError("the category list is no longer in Vinted's catalogue page")
+    tree, _ = json.JSONDecoder().raw_decode(data, start + len('"catalogTree":'))
+    out = []
+
+    def walk(nodes, path):
+        for n in nodes:
+            here = path + [n["title"]]
+            out.append({"id": n["id"], "title": " › ".join(here)})
+            walk(n.get("catalogs") or [], here)
+    walk(tree, [])
+    return out
+
+
+@_daily
+def _sizes():
+    groups = _get_json(f"https://{config.LOCALE}/api/v2/size_groups").get("size_groups") or []
+    return {s["id"]: s["title"] for g in groups for s in g.get("sizes") or []}
+
+
+def suggest(kind, text):
+    """Categories or brands to pick from while typing."""
+    text = text.strip().lower()
+    if len(text) < 2:
+        return []
+    if kind == "brand":
+        body = _get_json(f"https://{config.LOCALE}/api/v2/brands", {"keyword": text})
+        return [{"id": b["id"], "title": b["title"]} for b in body.get("brands") or []][:15]
+    hits = [c for c in categories() if text in c["title"].lower()]
+    # a category named like that comes before everything that merely sits under one
+    hits.sort(key=lambda c: (text not in c["title"].split(" › ")[-1].lower(), len(c["title"])))
+    return hits[:25]
+
+
+def _name(kind, number):
+    """A name for a filter out of a pasted link; None if Vinted does not say."""
+    try:
+        if kind == "catalog":
+            return next((c["title"] for c in categories() if c["id"] == number), None)
+        if kind == "brand":
+            return _get_json(f"https://{config.LOCALE}/api/v2/brands/{number}")["brand"]["title"]
+        if kind == "size":
+            return _sizes().get(number)
+    except (api.VintedError, KeyError):
+        pass                                     # the number still filters fine
+    return None

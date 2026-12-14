@@ -50,12 +50,19 @@ SCHEMA = [
     # --- notifications ---
     dict(key="NOTIFY_ON", type="choice", group="Notifications", label="Send a message",
          choices=["off", "failures", "all"],
-         help="failures reports failed jobs and login trouble; all adds every repost."),
+         help="failures reports failed jobs and login trouble; all adds every repost. What your "
+              "watches find is always sent once a bot token and chat id are set."),
     dict(key="TELEGRAM_BOT_TOKEN", type="secret", group="Notifications",
          label="Telegram bot token",
          help="Create a bot with @BotFather and paste the token it gives you."),
     dict(key="TELEGRAM_CHAT_ID", type="str", group="Notifications", label="Telegram chat id",
          help="Message your bot once, then read the id from @userinfobot, or use your own."),
+
+    # --- watches ---
+    dict(key="WATCH_INTERVAL", type="int", group="Watches", min=5, max=1440,
+         label="Repeat every watch after (minutes)",
+         help="Searching goes without your login, but from the same IP address as your reposts. "
+              "Searching too often can get that address refused."),
 
     # --- automatic reposting ---
     dict(key="AUTO_REPOST", type="bool", group="Automatic reposting",
@@ -115,7 +122,7 @@ BY_KEY = {s["key"]: s for s in SCHEMA}
 
 # Set by Docker, shown for reference, not editable while running.
 ENVIRONMENT_KEYS = ["WEB_ENABLED", "WEB_HOST", "WEB_PORT", "WEB_USER",
-                    "STATE_PATH", "TOKEN_PATH", "HISTORY_PATH", "BACKUP_DIR"]
+                    "STATE_PATH", "TOKEN_PATH", "HISTORY_PATH", "WATCHES_PATH", "BACKUP_DIR"]
 
 
 class SettingsError(ValueError):

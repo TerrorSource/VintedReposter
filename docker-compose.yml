@@ -41,6 +41,7 @@ services:
       - MANUAL_DELAY_MIN_SECONDS=30
       - MANUAL_DELAY_MAX_SECONDS=90
       - BACKUP_RETENTION_DAYS=30       # 0 keeps backups forever
+      - WATCH_INTERVAL=10              # minutes between two checks of the same watch
       # Telegram (set NOTIFY_ON to failures or all to switch it on):
       - NOTIFY_ON=off
       # - TELEGRAM_BOT_TOKEN=

@@ -37,7 +37,7 @@ STATE_FILE="$SRC_DIR/.commit-git-last-sha"   # sha van de laatste push door dit 
 
 # Bestandsnamen die NOOIT naar GitHub mogen: ze bevatten je Vinted-login,
 # je instellingen (met eventueel je Telegram-bot) of je advertenties.
-SECRET_FILES='state\.json|token\.json|settings\.json|repost_history\.json|\.lock'
+SECRET_FILES='state\.json|token\.json|settings\.json|repost_history\.json|watches\.json|\.lock'
 SECRET_DIRS='state|backups'
 
 # ── Argumenten ──────────────────────────────────────────────────────────────
@@ -118,6 +118,7 @@ RSYNC_FLAGS=(-a --delete)
 rsync "${RSYNC_FLAGS[@]}" \
   --exclude '.git/' \
   --exclude '.claude/' \
+  --exclude '.impeccable/' \
   --exclude '.DS_Store' \
   --exclude '__pycache__/' \
   --exclude '.commit-git-last-sha' \
@@ -125,6 +126,7 @@ rsync "${RSYNC_FLAGS[@]}" \
   --exclude 'token.json' \
   --exclude 'settings.json' \
   --exclude 'repost_history.json' \
+  --exclude 'watches.json' \
   --exclude 'state/' \
   --exclude 'backups/' \
   --exclude '*.lock' \
@@ -132,9 +134,10 @@ rsync "${RSYNC_FLAGS[@]}" \
 
 # ── 4. Lekscan: niets dat naar jouw account of Telegram herleidt ────────────
 # Kijkt naar de INHOUD van alles wat gesynct is, niet alleen naar bestandsnamen.
-# JWT's (Vinted-tokens), Telegram-bottokens, datadome-cookies, chat-id's.
+# JWT's (Vinted-tokens), Telegram-bottokens, datadome-cookies, chat-id's, en
+# mappaden van deze Mac (daar staat je gebruikersnaam in).
 LEAKS=$(grep -rIn --exclude-dir=.git \
-  -E 'eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}|[0-9]{8,}:[A-Za-z0-9_-]{30,}|"datadome": *"[A-Za-z0-9~_-]{40,}|TELEGRAM_CHAT_ID= *[0-9]+|TELEGRAM_BOT_TOKEN= *[0-9]' \
+  -E 'eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}|[0-9]{8,}:[A-Za-z0-9_-]{30,}|"datadome": *"[A-Za-z0-9~_-]{40,}|TELEGRAM_CHAT_ID= *[0-9]+|TELEGRAM_BOT_TOKEN= *[0-9]|/Users/[A-Za-z0-9._-]+/' \
   "$REPO_DIR" 2>/dev/null | sed -E 's/(eyJ[A-Za-z0-9_-]{12})[A-Za-z0-9_.-]+/\1…/' | cut -c1-140 || true)
 if [ -n "$LEAKS" ]; then
   echo "❌ Er staat iets in dat naar jouw account of Telegram herleidt — gestopt:" >&2

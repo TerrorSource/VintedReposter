@@ -126,6 +126,9 @@
   .thumbs .x { position:absolute; top:-6px; right:-6px; width:22px; height:22px; border-radius:50%;
                border:1px solid var(--line); background:var(--card); color:var(--danger);
                cursor:pointer; line-height:18px; padding:0; }
+  .finder input[type=number] { width:90px; font:inherit; padding:6px 10px; border:1px solid var(--line);
+                               border-radius:6px; background:var(--card); color:var(--fg); }
+  .finder .toolbar:empty { display:none; }
   @media (max-width:640px) { .item .buttons { width:100%; justify-content:flex-start; margin-left:0; } }
 </style>
 </head>
@@ -138,6 +141,8 @@
 <nav class="tabs">
   <button data-tab="items" class="active">Listings</button>
   <button data-tab="drafts">Drafts</button>
+  <button data-tab="search">Search</button>
+  <button data-tab="watches">Watches</button>
   <button data-tab="backups">Backups</button>
   <button data-tab="history">History</button>
   <button data-tab="settings">Settings</button>
@@ -207,6 +212,63 @@
       <button class="act primary" id="draftNew">New draft</button>
     </div>
     <div id="drafts"></div>
+  </section>
+
+  <section id="tab-search" hidden>
+    <p class="hint">Search Vinted without your login. Happy with the results? “Watch this search” repeats
+       it and tells you what is new.</p>
+    <form class="finder" id="sForm">
+      <div class="toolbar">
+        <input type="search" id="sText" aria-label="Search words" placeholder="What are you looking for?">
+        <label class="check">€ <input type="number" id="sFrom" min="0" step="0.01" aria-label="Lowest price"></label>
+        <label class="check">to <input type="number" id="sTo" min="0" step="0.01" aria-label="Highest price"></label>
+        <select id="sOrder" class="sort" aria-label="Order">
+          <option value="newest_first">Newest first</option>
+          <option value="relevance">Best match</option>
+          <option value="price_low_to_high">Price, low to high</option>
+          <option value="price_high_to_low">Price, high to low</option>
+        </select>
+        <button class="act primary">Search</button>
+      </div>
+      <div class="toolbar">
+        <input type="search" id="sCatalog" list="sCatalogList" data-suggest="catalog" aria-label="Category"
+               placeholder="Category: type and pick…" autocomplete="off">
+        <datalist id="sCatalogList"></datalist>
+        <input type="search" id="sBrand" list="sBrandList" data-suggest="brand" aria-label="Brand"
+               placeholder="Brand: type and pick…" autocomplete="off">
+        <datalist id="sBrandList"></datalist>
+        <select id="sStatus" class="sort" data-pick="status" aria-label="Condition"></select>
+        <select id="sColor" class="sort" data-pick="color" aria-label="Colour"></select>
+      </div>
+      <div class="toolbar" id="sChips"></div>
+      <div class="toolbar">
+        <label class="check" title="Vinted also returns things that only look like it">
+          <input type="checkbox" id="sStrict"> every word must be in the listing</label>
+        <input type="search" id="sExclude" aria-label="Hide listings with these words"
+               placeholder="Hide if it says… (comma separated)">
+        <input type="search" id="sCountries" aria-label="Seller countries"
+               placeholder="Only sellers from… e.g. NL, BE (watches only)">
+      </div>
+      <div class="toolbar">
+        <input type="search" id="sLink" aria-label="Vinted link"
+               placeholder="Or paste a search link from vinted.nl, filters included">
+        <button type="button" class="act" id="sUseLink">Use link</button>
+      </div>
+    </form>
+    <div class="toolbar">
+      <button class="act primary" id="sWatch">Watch this search</button>
+      <button class="act" id="sNew" hidden>Stop editing</button>
+      <span class="hint" id="sHint" style="margin:0" role="status"></span>
+    </div>
+    <div id="sResults"></div>
+    <button class="act" id="sMore" hidden>Load more</button>
+  </section>
+
+  <section id="tab-watches" hidden>
+    <p class="hint" id="watchesHint"></p>
+    <div id="watches"></div>
+    <h2>Found</h2>
+    <div id="finds"></div>
   </section>
 
   <section id="tab-backups" hidden>
@@ -308,9 +370,10 @@ async function api(path, opts = {}) {
 // ---- tabs
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("active", x === b));
-  ["items", "drafts", "backups", "history", "settings", "log"]
+  ["items", "drafts", "search", "watches", "backups", "history", "settings", "log"]
     .forEach(t => $("#tab-" + t).hidden = t !== b.dataset.tab);
   if (b.dataset.tab === "drafts") loadDrafts();
+  if (b.dataset.tab === "watches") loadWatches();
   if (b.dataset.tab === "backups") loadBackups();
   if (b.dataset.tab === "history") loadHistory();
   if (b.dataset.tab === "settings") { loadSettings(); loadCreds(); }
@@ -633,7 +696,6 @@ async function loadDrafts() {
   document.querySelectorAll('#drafts select[data-f="package_size_id"]').forEach(packageSizeOptions);
 }
 
-// Fill a draft's package-size dropdown with what Vinted offers for its category.
 // Vinted's colour list (public GET /api/v2/colors, Dec 2026), in its own order.
 const COLOURS = [[1,"Zwart"],[3,"Grijs"],[12,"Wit"],[20,"Crème"],[4,"Beige"],[21,"Pasteloranje"],
   [11,"Oranje"],[22,"Koraal"],[7,"Rood"],[23,"Wijnrood"],[5,"Roze"],[24,"Lichtroze"],[6,"Paars"],
@@ -646,6 +708,7 @@ function colourOptions(cur) {
     COLOURS.map(([id, name]) => `<option value="${id}" ${id === cur ? "selected" : ""}>${name}</option>`).join("");
 }
 
+// Fill a draft's package-size dropdown with what Vinted offers for its category.
 async function packageSizeOptions(sel) {
   const id = sel.closest(".draft").dataset.id, cur = sel.dataset.current;
   try {
@@ -727,6 +790,194 @@ $("#draftNew").onclick = async () => {
     alert("Could not create the draft: " + e.message);
   }
 };
+
+// ---- search
+const CONDITIONS = [[6,"Nieuw met prijskaartje"],[1,"Nieuw zonder prijskaartje"],[2,"Heel goed"],[3,"Goed"],
+                    [4,"Veelgebruikt"],[7,"Niet helemaal functioneel"]];
+const euro = n => n == null ? "" : "€ " + n.toFixed(2);
+const sendJson = (method, body) => ({method, headers: {"Content-Type": "application/json"},
+                                     body: JSON.stringify(body)});
+let FILTERS = {}, EDITING = null, SEARCH = null;
+
+for (const [sel, name, list] of [["#sStatus", "Condition", CONDITIONS], ["#sColor", "Colour", COLOURS]])
+  $(sel).innerHTML = `<option value="">${name}…</option>`
+    + list.map(([id, title]) => `<option value="${id}">${title}</option>`).join("");
+
+function addFilter(kind, id, title) {
+  const picks = FILTERS[kind] ??= [];
+  if (!picks.some(p => p.id === id)) picks.push({id, title});
+  showChips();
+}
+
+function showChips() {
+  $("#sChips").innerHTML = Object.entries(FILTERS).flatMap(([kind, picks]) => picks.map(p =>
+    `<button type="button" class="act" data-kind="${esc(kind)}" data-id="${p.id}" title="Remove: ${esc(p.title)}">
+       ${esc(p.title.split(" › ").pop())} ×</button>`)).join("");
+}
+$("#sChips").onclick = e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  FILTERS[b.dataset.kind] = FILTERS[b.dataset.kind].filter(p => p.id !== +b.dataset.id);
+  showChips();
+};
+
+document.querySelectorAll("[data-pick]").forEach(sel => sel.onchange = () => {
+  if (sel.value) addFilter(sel.dataset.pick, +sel.value, sel.selectedOptions[0].text);
+  sel.value = "";
+});
+
+// category and brand: suggestions while typing; picking one turns it into a filter
+document.querySelectorAll("[data-suggest]").forEach(box => {
+  let offered = [], timer;
+  box.oninput = () => {
+    const hit = offered.find(o => o.title === box.value);
+    clearTimeout(timer);
+    if (hit) { addFilter(box.dataset.suggest, hit.id, hit.title); box.value = ""; return; }
+    if (box.value.trim().length < 2) return;
+    timer = setTimeout(async () => {
+      try {
+        offered = await api(`/api/search/suggest?kind=${box.dataset.suggest}&q=${encodeURIComponent(box.value)}`);
+        box.list.innerHTML = offered.map(o => `<option value="${esc(o.title)}">`).join("");
+        if (!offered.length) $("#sHint").textContent = `No ${box.ariaLabel.toLowerCase()} called “${box.value}”.`;
+      } catch (e) { $("#sHint").textContent = "No suggestions: " + e.message; }
+    }, 350);
+  };
+});
+
+function readSpec() {
+  return {text: $("#sText").value, price_from: $("#sFrom").value, price_to: $("#sTo").value, filters: FILTERS,
+          strict: $("#sStrict").checked, exclude: $("#sExclude").value, countries: $("#sCountries").value};
+}
+
+function fillSpec(spec) {
+  $("#sText").value = spec.text;
+  $("#sFrom").value = spec.price_from ?? "";
+  $("#sTo").value = spec.price_to ?? "";
+  $("#sStrict").checked = spec.strict;
+  $("#sExclude").value = spec.exclude.join(", ");
+  $("#sCountries").value = spec.countries.join(", ");
+  FILTERS = spec.filters;
+  showChips();
+}
+
+function editWatch(watch) {
+  EDITING = watch ? watch.id : null;
+  $("#sWatch").textContent = EDITING ? "Save this watch" : "Watch this search";
+  $("#sNew").hidden = !EDITING;
+  if (!watch) return;
+  fillSpec(watch.spec);
+  document.querySelector('[data-tab="search"]').click();
+  runSearch();
+}
+$("#sNew").onclick = () => editWatch(null);
+
+async function runSearch(more) {
+  if (!more) SEARCH = {spec: readSpec(), order: $("#sOrder").value, page: 0, shown: 0, hidden: 0};
+  const mine = SEARCH;
+  $("#sMore").hidden = true;
+  $("#sHint").textContent = "Searching…";
+  try {
+    const r = await api("/api/search", sendJson("POST", {...mine, page: mine.page + 1}));
+    if (mine !== SEARCH) return;                       // a newer search was started meanwhile
+    mine.page += 1; mine.shown += r.items.length; mine.hidden += r.hidden;
+    const cards = r.items.map(i => listingCard(i)).join("");
+    if (more) $("#sResults").insertAdjacentHTML("beforeend", cards);
+    else $("#sResults").innerHTML = cards || `<div class="empty">Nothing found.</div>`;
+    $("#sHint").textContent = `${mine.shown} shown` + (mine.hidden ? `, ${mine.hidden} hidden by your words` : "")
+      + (r.total != null ? ` · ${r.total}${r.total >= 960 ? " or more" : ""} on Vinted` : "");
+    $("#sMore").hidden = mine.page >= r.pages;
+  } catch (e) {
+    $("#sHint").textContent = "Search failed: " + e.message;
+    $("#sMore").hidden = !more;
+  }
+}
+$("#sForm").onsubmit = e => { e.preventDefault(); runSearch(); };
+$("#sMore").onclick = () => runSearch(true);
+
+function listingCard(i, extra = "") {
+  return `
+    <div class="item">
+      <img src="${esc(i.thumb || "")}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
+      <div class="meta">
+        <div class="title"><a href="${esc(i.url)}" target="_blank" rel="noopener">${esc(i.title)}</a></div>
+        <div class="sub">${[`<b>${euro(i.price)}</b>${i.total ? ` (${euro(i.total)} incl. fee)` : ""}`,
+          esc(i.detail), esc(i.seller), esc(i.country)].filter(Boolean).join(" · ")}${extra}</div>
+      </div>
+    </div>`;
+}
+
+$("#sUseLink").onclick = async () => {
+  $("#sHint").textContent = "Reading the link…";
+  try {
+    const r = await api("/api/search/link", sendJson("POST", {link: $("#sLink").value}));
+    fillSpec(r.spec);
+    $("#sLink").value = "";
+    await runSearch();
+    if (r.ignored.length) $("#sHint").textContent += ` · not taken over from the link: ${r.ignored.join(", ")}`;
+  } catch (e) {
+    $("#sHint").textContent = e.message;
+  }
+};
+
+$("#sWatch").onclick = async () => {
+  try {
+    if (EDITING) await api(`/api/watches/${EDITING}`, sendJson("PATCH", {spec: readSpec()}));
+    else await api("/api/watches", sendJson("POST", readSpec()));
+    editWatch(null);
+    document.querySelector('[data-tab="watches"]').click();
+  } catch (e) {
+    $("#sHint").textContent = "Not saved: " + e.message;
+  }
+};
+
+// ---- watches
+let WATCHES = [];
+
+async function loadWatches() {
+  const d = await api("/api/watches");
+  WATCHES = d.watches;
+  const when = t => new Date(t * 1000).toLocaleString();
+  $("#watchesHint").innerHTML = `Watches are repeated every ${d.interval} minutes (Settings). `
+    + (d.telegram ? "New listings also go to Telegram. "
+                  : "Set a Telegram bot token and chat id under Settings to get a message as well. ")
+    + `<a href="${esc(d.rss)}" target="_blank" rel="noopener">RSS feed</a> (needs no login: keep the address to yourself).`
+    + (d.paused_until ? `<br><span style="color:var(--danger)">Vinted refuses the searches.
+                         All watches pause until ${when(d.paused_until)}.</span>` : "");
+  $("#watches").innerHTML = d.watches.length ? d.watches.map(w => `
+    <div class="item">
+      <div class="meta">
+        <div class="title">${esc(w.title)}</div>
+        <div class="sub">${[
+          !w.enabled ? '<span style="color:var(--warn)">paused</span>'
+            : w.checked_at ? "checked " + when(w.checked_at) : "first check within a minute",
+          w.spec.strict && "every word must be in the listing",
+          w.spec.exclude.length && "hides: " + esc(w.spec.exclude.join(", ")),
+          w.spec.countries.length && "only from " + esc(w.spec.countries.join(", ")),
+          w.error && `<span style="color:var(--danger)">${esc(w.error)}</span>`].filter(Boolean).join(" · ")}</div>
+      </div>
+      <div class="buttons">
+        <button class="act" onclick="editWatch(WATCHES.find(w => w.id === '${w.id}'))">Edit</button>
+        <button class="act" onclick="pauseWatch('${w.id}', ${!w.enabled})">${w.enabled ? "Pause" : "Resume"}</button>
+        <button class="act danger" onclick="deleteWatch('${w.id}')">Delete</button>
+      </div>
+    </div>`).join("") : `<div class="empty">No watches yet. Make one in the Search tab.</div>`;
+  $("#finds").innerHTML = d.finds.length
+    ? d.finds.map(f => listingCard(f, ` · ${esc(f.watch)} · found ${when(f.found_at)}`)).join("")
+    : `<div class="empty">Nothing new yet. Only what is listed after a watch was made shows up here.</div>`;
+}
+setInterval(() => { if (!document.hidden && !$("#tab-watches").hidden) loadWatches(); }, 30000);
+
+async function pauseWatch(id, enabled) {
+  await api(`/api/watches/${id}`, sendJson("PATCH", {enabled}));
+  loadWatches();
+}
+
+async function deleteWatch(id) {
+  if (!confirm("Delete this watch and what it found?")) return;
+  await api(`/api/watches/${id}`, {method: "DELETE"});
+  if (EDITING === id) editWatch(null);
+  loadWatches();
+}
 
 // ---- backups
 async function loadBackups() {

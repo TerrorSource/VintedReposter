@@ -16,6 +16,7 @@ TOKEN_PATH = os.environ.get("TOKEN_PATH", "/state/token.json")
 STATE_PATH = os.environ.get("STATE_PATH", "/state/state.json")
 HISTORY_PATH = os.environ.get("HISTORY_PATH", "/state/repost_history.json")
 BACKUP_DIR = os.environ.get("BACKUP_DIR", "/data/backups")
+WATCHES_PATH = os.environ.get("WATCHES_PATH", "/state/watches.json")
 
 # --- account / fingerprint ---
 LOCALE = os.environ.get("VINTED_LOCALE", "www.vinted.nl")
@@ -57,6 +58,9 @@ BACKUP_RETENTION_DAYS = int(os.environ.get("BACKUP_RETENTION_DAYS", "30"))
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 NOTIFY_ON = os.environ.get("NOTIFY_ON", "off").strip().lower()
+
+# --- watches: how often each saved search is repeated ---
+WATCH_INTERVAL = int(os.environ.get("WATCH_INTERVAL", "10"))     # minutes
 
 # --- automatic reposting (off by default: the web UI is the point) ---
 AUTO_REPOST = _bool("AUTO_REPOST", False)

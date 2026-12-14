@@ -11,6 +11,7 @@ import time
 
 import config
 import settings
+import watcher
 import worker
 from store import log
 
@@ -67,9 +68,10 @@ def main():
     if config.DRY_RUN:
         log("DRY_RUN is on: nothing will be uploaded, created or deleted.")
     if not config.AUTO_REPOST:
-        log("Headless with automatic reposting off: nothing will happen. Turn it on "
+        log("Headless with automatic reposting off: only your watches run. Turn it on "
             "in the web UI, or set AUTO_REPOST=true.")
     worker.start()
+    watcher.start()
     while True:
         time.sleep(3600)
 

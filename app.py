@@ -20,9 +20,11 @@ from flask import (Flask, Response, jsonify, redirect, render_template, request,
 import auth
 import config
 import notify
+import search
 import settings
 import store
 import vinted_api as api
+import watcher
 import worker
 from store import log
 
@@ -123,6 +125,8 @@ def logged_in():
 def guard():
     if request.path in ("/api/health", "/login"):   # Docker probes health without a login
         return None
+    if request.endpoint == "rss_feed":               # checks the key in its address itself
+        return None
     if request.method in MUTATING and request.path.startswith("/api/") \
             and request.headers.get("X-Requested-With") != "vinted-reposter":
         # A browser attaches the session cookie to any cross-site POST a page
@@ -197,7 +201,7 @@ def api_status():
 def api_health():
     """For Docker's HEALTHCHECK: no login, just whether the threads are alive."""
     names = {t.name for t in threading.enumerate()}
-    alive = "vinted-worker" in names and "vinted-scheduler" in names
+    alive = {"vinted-worker", "vinted-scheduler", "vinted-watcher"} <= names
     return jsonify({"ok": alive}), (200 if alive else 503)
 
 
@@ -506,6 +510,84 @@ def api_draft_delete(draft_id):
     return jsonify({"ok": True})
 
 
+# ---- search and watches --------------------------------------------------
+
+@app.post("/api/search")
+def api_search():
+    """Reads only. A POST because a search is a nested object, not a query string."""
+    body = request.get_json(silent=True) or {}
+    try:
+        spec = search.clean(body.get("spec"))
+        page = min(max(int(body.get("page") or 1), 1), 50)
+    except (TypeError, ValueError) as e:
+        return jsonify({"error": str(e)}), 400
+    order = body.get("order") if body.get("order") in search.ORDERS else search.ORDERS[0]
+    try:
+        found = search.search(spec, page=page, per_page=48, order=order)
+    except api.VintedError as e:
+        return jsonify({"error": str(e)}), 502
+    items = [it for it in found["items"] if search.matches(spec, it)]
+    return jsonify({**found, "items": items, "hidden": len(found["items"]) - len(items)})
+
+
+@app.post("/api/search/link")
+def api_search_link():
+    try:
+        spec, ignored = search.parse_link((request.get_json(silent=True) or {}).get("link"))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify({"spec": spec, "ignored": ignored})
+
+
+@app.get("/api/search/suggest")
+def api_search_suggest():
+    try:
+        return jsonify(search.suggest(request.args.get("kind"), request.args.get("q", "")))
+    except api.VintedError as e:
+        return jsonify({"error": str(e)}), 502
+
+
+@app.get("/api/watches")
+def api_watches():
+    return jsonify({**watcher.overview(), "rss": f"/rss/{_feed_key()}"})
+
+
+@app.post("/api/watches")
+def api_watch_add():
+    try:
+        return jsonify({"id": watcher.add(request.get_json(silent=True))})
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.patch("/api/watches/<watch_id>")
+def api_watch_change(watch_id):
+    try:
+        known = watcher.change(watch_id, request.get_json(silent=True) or {})
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    return (jsonify({"ok": True}), 200) if known else (jsonify({"error": "no such watch"}), 404)
+
+
+@app.delete("/api/watches/<watch_id>")
+def api_watch_delete(watch_id):
+    if not watcher.remove(watch_id):
+        return jsonify({"error": "no such watch"}), 404
+    return jsonify({"ok": True})
+
+
+def _feed_key():
+    """RSS readers cannot log in, so the feed's address is the secret."""
+    return hmac.new(app.secret_key.encode(), b"rss", "sha256").hexdigest()[:32]
+
+
+@app.get("/rss/<key>")
+def rss_feed(key):
+    if not hmac.compare_digest(key.encode(), _feed_key().encode()):
+        return jsonify({"error": "no such feed"}), 404
+    return Response(watcher.rss(request.url_root), mimetype="application/rss+xml")
+
+
 def main():
     settings.load()
     log(f"Vinted reposter starting. locale={config.LOCALE} dry_run={config.DRY_RUN} "
@@ -519,6 +601,7 @@ def main():
         log(f"ERROR: nobody can log in. {PLACEHOLDER_MESSAGE}")
     os.makedirs(config.BACKUP_DIR, exist_ok=True)
     worker.start()
+    watcher.start()
     # A real WSGI server: Flask's built-in one is for development and says so
     # in the log on every start.
     from waitress import serve

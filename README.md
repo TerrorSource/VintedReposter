@@ -28,7 +28,7 @@ The new listing starts with zero likes and views. That is how Vinted works.
 
 ## The page
 
-Open `http://<your-nas-ip>:8095`. Six tabs:
+Open `http://<your-nas-ip>:8095`. Eight tabs:
 
 - **Listings** — your wardrobe. Per item: *Back up*, *Repost* or *Exclude*. Tick
   several to do them all. Repost asks for the price of the new listing (keep it,
@@ -42,6 +42,12 @@ Open `http://<your-nas-ip>:8095`. Six tabs:
   starts as a copy of a backup, so category, brand, size and condition are
   already right. Change the title, description, price, package size, colour and
   photos (JPEG), then press *Place*.
+- **Search** — search Vinted by words, price, category, brand, condition and colour, or
+  paste a search link from vinted.nl with all its filters. Handy to see what others
+  ask for the same thing. Vinted's own search is loose: tick *every word must be in
+  the listing*, or name words to hide.
+- **Watches** — searches that repeat themselves, and what they found.
+  See [Watching for new listings](#watching-for-new-listings).
 - **Backups** — download as zip, or *Restore* to recreate a listing from a backup
   (your undo). Backups are cleaned up after 30 days; set it to 0 to keep them.
 - **Settings** — every option, applied immediately. Also where your Vinted login
@@ -147,6 +153,20 @@ minutes between them. All of that is adjustable, and *Exclude* on the Listings
 tab keeps an item out. Start small: reposting your whole wardrobe daily can get
 your account banned.
 
+## Watching for new listings
+
+Press *Watch this search* in the Search tab. The search is then repeated every 10
+minutes (Settings), and what is listed from that moment on shows up in three places:
+the Watches tab, Telegram if a bot is set under Settings, and an RSS feed. The feed
+needs no login, so keep its address to yourself.
+
+- **Only sellers from…** — country codes like `NL, BE`. Vinted does not put the country
+  in its results, so this costs one extra request per new listing.
+- Searching runs **without your Vinted login**, on a session of its own. It does use the
+  same IP address as your reposts. If Vinted refuses the searches, all watches pause for
+  an hour; do not set the interval lower than you need.
+- Watches also run in dry run: they only read.
+
 ## When something goes wrong
 
 - **Login expired / 401** — send the cookies again (Tampermonkey or Settings).
@@ -174,6 +194,11 @@ Python + Flask, served by waitress, talking to Vinted's `/api/v2` endpoints via
   flat `size_id` / `status_id`. Price is a bare number.
 - The login refresh needs the `access_token_web` cookie as well, or it returns an
   empty `400`.
+
+Searching lives in `search.py` (anonymous, `api.vinted.nl/svc-catalogue/items`) and
+`watcher.py`. Vinted ignores a filter name it does not know and answers with unfiltered
+results, so check the results after a change. `python test_watcher.py` checks the rest
+without touching Vinted.
 
 Every write to the page's own API must carry `X-Requested-With: vinted-reposter`,
 which stops other sites in your browser from using it.
