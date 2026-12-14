@@ -44,6 +44,7 @@
          display:inline-block; line-height:normal; padding:6px 12px; border-radius:6px; cursor:pointer; }
   .act:hover { border-color:var(--blue); }
   .act.primary { background:var(--blue); color:#fff; border-color:transparent; }
+  @media (prefers-color-scheme: dark) { .act.primary { color:#17181a; } }   /* white on the light blue is unreadable */
   .act.primary:hover { filter:brightness(1.08); }
   .act.danger { color:var(--danger); }
   .act.danger:hover { border-color:var(--danger); }
