@@ -303,6 +303,20 @@
       <table class="env" id="envTable"></table>
     </details>
 
+    <h2>Claude and ChatGPT</h2>
+    <p class="hint">An assistant connected to this address (MCP) can search Vinted, read listings and manage
+       your watches. It cannot reach your Vinted account: no reposting, placing, buying or messages.
+       Anyone who has the address can use it, so treat it like a password.</p>
+    <div class="toolbar finder">
+      <input type="search" id="mcpUrl" readonly aria-label="MCP address">
+      <button class="act" id="mcpCopy">Copy</button>
+      <button class="act danger" id="mcpRenew">New address</button>
+    </div>
+    <p class="hint">Claude Code on your own network can use it as it is. Claude on the web or your phone and
+       ChatGPT connect from the internet: they need an https address. Publish only the path <code>/mcp/</code>
+       through your tunnel or reverse proxy, never the whole page, and replace the first part of the address
+       with your own hostname.</p>
+
     <h2>Vinted credentials</h2>
     <p class="hint">Paste these from your browser while logged in on vinted.nl:
        DevTools → Application → Cookies. They are stored on the host in
@@ -377,7 +391,7 @@ document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   if (b.dataset.tab === "watches") loadWatches();
   if (b.dataset.tab === "backups") loadBackups();
   if (b.dataset.tab === "history") loadHistory();
-  if (b.dataset.tab === "settings") { loadSettings(); loadCreds(); }
+  if (b.dataset.tab === "settings") { loadSettings(); loadCreds(); loadMcp(); }
   if (b.dataset.tab === "log") loadLog();
 });
 
@@ -697,12 +711,7 @@ async function loadDrafts() {
   document.querySelectorAll('#drafts select[data-f="package_size_id"]').forEach(packageSizeOptions);
 }
 
-// Vinted's colour list (public GET /api/v2/colors, Dec 2026), in its own order.
-const COLOURS = [[1,"Zwart"],[3,"Grijs"],[12,"Wit"],[20,"Crème"],[4,"Beige"],[21,"Pasteloranje"],
-  [11,"Oranje"],[22,"Koraal"],[7,"Rood"],[23,"Wijnrood"],[5,"Roze"],[24,"Lichtroze"],[6,"Paars"],
-  [25,"Lila"],[26,"Lichtblauw"],[9,"Blauw"],[27,"Marineblauw"],[17,"Turquoise"],[30,"Mintgroen"],
-  [10,"Groen"],[28,"Donkergroen"],[16,"Khaki"],[2,"Bruin"],[29,"Mosterdgeel"],[8,"Geel"],
-  [13,"Zilver"],[14,"Goud"],[15,"Meerkleurig"],[32,"Transparant"]];
+const COLOURS = {{ colours|tojson }}, CONDITIONS = {{ conditions|tojson }};     // [[id, name]], see search.py
 function colourOptions(cur) {
   const known = cur == null || COLOURS.some(([id]) => id === cur);
   return `<option value="">—</option>` + (known ? "" : `<option value="${esc(cur)}" selected>${esc(cur)}</option>`) +
@@ -793,8 +802,6 @@ $("#draftNew").onclick = async () => {
 };
 
 // ---- search
-const CONDITIONS = [[6,"Nieuw met prijskaartje"],[1,"Nieuw zonder prijskaartje"],[2,"Heel goed"],[3,"Goed"],
-                    [4,"Veelgebruikt"],[7,"Niet helemaal functioneel"]];
 const euro = n => n == null ? "" : "€ " + n.toFixed(2);
 const sendJson = (method, body) => ({method, headers: {"Content-Type": "application/json"},
                                      body: JSON.stringify(body)});
@@ -1110,6 +1117,19 @@ $("#resetSettings").onclick = async () => {
   await api("/api/settings/reset", {method: "POST"});
   $("#settingsMsg").textContent = "Reset to the docker-compose values.";
   loadSettings(); loadStatus();
+};
+
+// ---- the address for Claude and ChatGPT
+async function loadMcp(opts) {
+  $("#mcpUrl").value = location.origin + (await api("/api/mcp", opts)).path;
+}
+$("#mcpCopy").onclick = () => {           // navigator.clipboard does not exist on plain http
+  $("#mcpUrl").select();
+  document.execCommand("copy");
+};
+$("#mcpRenew").onclick = () => {
+  if (confirm("Make a new address? Every assistant that uses the old one loses its connection."))
+    loadMcp({method: "POST"});
 };
 
 // ---- credentials

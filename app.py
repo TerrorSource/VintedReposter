@@ -19,6 +19,7 @@ from flask import (Flask, Response, jsonify, redirect, render_template, request,
 
 import auth
 import config
+import mcp_server
 import notify
 import search
 import settings
@@ -53,17 +54,16 @@ MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 SESSION_DAYS = 30
 
 
-def _secret_key():
+def _stored_key(name, renew=False):
     """
-    Signs the session cookie. Kept next to state.json so a container restart
-    does not log everyone out; a fresh random one if that folder is not
-    writable (then sessions simply last until the next restart).
+    A random key, kept next to state.json so it survives a container restart.
+    If that folder is not writable it simply lasts until the next restart.
     """
-    path = os.path.join(os.path.dirname(config.STATE_PATH) or ".", ".web_secret")
+    path = os.path.join(os.path.dirname(config.STATE_PATH) or ".", name)
     try:
         with open(path) as f:
             key = f.read().strip()
-        if len(key) >= 32:
+        if len(key) >= 32 and not renew:
             return key
     except OSError:
         pass
@@ -74,12 +74,12 @@ def _secret_key():
             f.write(key)
         os.chmod(path, 0o600)
     except OSError as e:
-        log(f"WARN: cannot store the session key at {path} ({e}); "
-            "logins will not survive a restart.")
+        log(f"WARN: cannot store a key at {path} ({e}); it will not survive a restart.")
     return key
 
 
-app.secret_key = _secret_key()
+app.secret_key = _stored_key(".web_secret")      # signs the session cookie
+_mcp_key = _stored_key(".mcp_key")               # the secret part of the MCP address
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
@@ -125,7 +125,7 @@ def logged_in():
 def guard():
     if request.path in ("/api/health", "/login"):   # Docker probes health without a login
         return None
-    if request.endpoint == "rss_feed":               # checks the key in its address itself
+    if request.endpoint in ("rss_feed", "mcp"):      # these check the key in their address
         return None
     if request.method in MUTATING and request.path.startswith("/api/") \
             and request.headers.get("X-Requested-With") != "vinted-reposter":
@@ -173,7 +173,8 @@ def logout():
 
 @app.get("/")
 def index():
-    return render_template("index.html", can_logout=bool(config.WEB_PASSWORD))
+    return render_template("index.html", can_logout=bool(config.WEB_PASSWORD),
+                           colours=search.COLOURS, conditions=search.CONDITIONS)
 
 
 # ---- status --------------------------------------------------------------
@@ -586,6 +587,28 @@ def rss_feed(key):
     if not hmac.compare_digest(key.encode(), _feed_key().encode()):
         return jsonify({"error": "no such feed"}), 404
     return Response(watcher.rss(request.url_root), mimetype="application/rss+xml")
+
+
+# ---- mcp -----------------------------------------------------------------
+
+@app.route("/api/mcp", methods=["GET", "POST"])
+def api_mcp():
+    """The address for Claude and ChatGPT; a POST replaces it."""
+    global _mcp_key
+    if request.method == "POST":
+        _mcp_key = _stored_key(".mcp_key", renew=True)
+        log("New MCP address made; the old one no longer works.")
+    return jsonify({"path": f"/mcp/{_mcp_key}"})
+
+
+@app.route("/mcp/<key>", methods=["GET", "POST", "DELETE"])
+def mcp(key):
+    if not hmac.compare_digest(key.encode(), _mcp_key.encode()):
+        return jsonify({"error": "no such address"}), 404
+    if request.method != "POST":                 # no server-sent stream, no sessions to end
+        return Response(status=405, headers={"Allow": "POST"})
+    answer = mcp_server.handle(request.get_json(silent=True))
+    return jsonify(answer) if answer else Response(status=202)
 
 
 def main():

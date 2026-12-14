@@ -167,6 +167,32 @@ needs no login, so keep its address to yourself.
   an hour; do not set the interval lower than you need.
 - Watches also run in dry run: they only read.
 
+## Claude and ChatGPT
+
+An assistant can search Vinted, read listings and manage your watches for you: *"find me
+a green wool coat under €40, as good as new, and keep an eye on it"*. It connects to
+an address under **Settings → Claude and ChatGPT** (an MCP server).
+
+It cannot reach your Vinted account: no reposting, placing, buying or messages. Anyone
+who has the address can use it, so treat it like a password. *New address* ends the old one.
+
+**On your own network**, Claude Code works right away:
+
+```bash
+claude mcp add --transport http vinted http://<your-nas-ip>:8095/mcp/<key>
+```
+
+**Claude on the web or your phone, and ChatGPT,** connect from the internet and need an
+https address:
+
+1. In your tunnel or reverse proxy, publish a hostname with **only the path `/mcp/`**,
+   going to `http://<your-nas-ip>:8095`. Never publish the whole page.
+2. Do not put a login (such as Cloudflare Access) in front of that path: the assistant
+   cannot pass it. The key in the address is what protects it.
+3. Add `https://<your-hostname>/mcp/<key>` as a custom connector, without authentication.
+   In Claude: *Settings → Connectors → Add custom connector*. In ChatGPT: create one
+   under *Apps & Connectors*, with developer mode on. What your plan allows there differs.
+
 ## When something goes wrong
 
 - **Login expired / 401** — send the cookies again (Tampermonkey or Settings).
@@ -196,9 +222,9 @@ Python + Flask, served by waitress, talking to Vinted's `/api/v2` endpoints via
   empty `400`.
 
 Searching lives in `search.py` (anonymous, `api.vinted.nl/svc-catalogue/items`) and
-`watcher.py`. Vinted ignores a filter name it does not know and answers with unfiltered
-results, so check the results after a change. `python test_watcher.py` checks the rest
-without touching Vinted.
+`watcher.py`; `mcp_server.py` offers both to assistants. Vinted ignores a filter name it does not know and answers with unfiltered
+results, so check the results after a change. `python test_watcher.py` and
+`python test_mcp.py` check the rest without touching Vinted.
 
 Every write to the page's own API must carry `X-Requested-With: vinted-reposter`,
 which stops other sites in your browser from using it.

@@ -21,7 +21,18 @@ import config
 import vinted_api as api
 
 GAP_SECONDS = 1.5            # between any two requests made here
+COOL_DOWN = 600              # after a refusal, nobody asks again before this
 ORDERS = ("newest_first", "relevance", "price_low_to_high", "price_high_to_low")
+
+# (id, name) in Vinted's own order. Colours: public GET /api/v2/colors, Dec 2026.
+CONDITIONS = [(6, "Nieuw met prijskaartje"), (1, "Nieuw zonder prijskaartje"), (2, "Heel goed"),
+              (3, "Goed"), (4, "Veelgebruikt"), (7, "Niet helemaal functioneel")]
+COLOURS = [(1, "Zwart"), (3, "Grijs"), (12, "Wit"), (20, "Crème"), (4, "Beige"), (21, "Pasteloranje"),
+           (11, "Oranje"), (22, "Koraal"), (7, "Rood"), (23, "Wijnrood"), (5, "Roze"), (24, "Lichtroze"),
+           (6, "Paars"), (25, "Lila"), (26, "Lichtblauw"), (9, "Blauw"), (27, "Marineblauw"),
+           (17, "Turquoise"), (30, "Mintgroen"), (10, "Groen"), (28, "Donkergroen"), (16, "Khaki"),
+           (2, "Bruin"), (29, "Mosterdgeel"), (8, "Geel"), (13, "Zilver"), (14, "Goud"),
+           (15, "Meerkleurig"), (32, "Transparant")]
 
 # In a vinted.nl link, but they do not narrow the results down.
 LINK_NOISE = {"search_text", "price_from", "price_to", "currency", "order", "page", "time",
@@ -35,6 +46,7 @@ class Blocked(api.VintedError):
 _lock = threading.Lock()     # the web threads and the watcher share one session
 _session = None
 _last_request = 0.0
+_refused_at = 0.0
 
 
 def _send(session, url, params=None):
@@ -50,8 +62,11 @@ def _send(session, url, params=None):
 
 def _get(url, params=None):
     """GET as an anonymous visitor. The visitor cookies come from the home page."""
-    global _session
+    global _session, _refused_at
     with _lock:
+        wait = _refused_at + COOL_DOWN - time.time()
+        if wait > 0:                 # an assistant that keeps trying only makes it worse
+            raise Blocked(f"Vinted refused a search a moment ago; try again in {wait / 60:.0f} minutes")
         for _ in range(2):           # they expire after two hours: once more with new ones
             if _session is None:
                 fresh = api.new_session()
@@ -59,12 +74,15 @@ def _get(url, params=None):
                                       "Locale": "nl-NL"})
                 r = _send(fresh, f"https://{config.LOCALE}/")
                 if r.status_code >= 400:
+                    _refused_at = time.time()
                     raise Blocked(f"{r.status_code} on the Vinted home page")
                 _session = fresh
             r = _send(_session, url, params)
             if r.status_code not in (401, 403):
                 break
             _session = None
+        if r.status_code in (401, 403, 429):
+            _refused_at = time.time()
     path = urlsplit(url).path
     if r.status_code in (401, 403, 429):
         raise Blocked(f"{r.status_code} on {path}: Vinted refuses the search")
@@ -151,15 +169,15 @@ def parse_link(link):
     ids, ignored = {}, []
     query = parse_qs(parts.query)
     for key, values in query.items():
-        name = key.removesuffix("[]")
-        kind = "catalog" if name in ("catalog", "catalog_ids") else name.removesuffix("_ids")
+        key = key.removesuffix("[]")
+        kind = "catalog" if key in ("catalog", "catalog_ids") else key.removesuffix("_ids")
         found = [int(x) for v in values for x in v.split(",") if x.strip().isdigit()]
-        if name in LINK_NOISE:
+        if key in LINK_NOISE:
             continue
-        if (kind == "catalog" or name.endswith("_ids")) and found:
+        if (kind == "catalog" or key.endswith("_ids")) and found:
             ids.setdefault(kind, []).extend(found)
         else:
-            ignored.append(name)
+            ignored.append(key)
     for kind in ("catalog", "brand"):              # /catalog/3667-telefoonhoesjes
         in_path = re.match(rf"/{kind}/(\d+)", parts.path)
         if in_path and kind not in ids:
@@ -168,7 +186,7 @@ def parse_link(link):
         "text": query.get("search_text", [""])[0],
         "price_from": query.get("price_from", [""])[0],
         "price_to": query.get("price_to", [""])[0],
-        "filters": {kind: [{"id": i, "title": _name(kind, i)} for i in found]
+        "filters": {kind: [{"id": i, "title": name(kind, i)} for i in found]
                     for kind, found in ids.items()},
     })
     return spec, ignored
@@ -235,6 +253,39 @@ def seller_country(user_id):
     return (body.get("user") or {}).get("country_iso_code") or ""
 
 
+def _page_data(page):
+    """What a Vinted page was built from. Next.js streams it as string fragments."""
+    return "".join(json.loads(s) for s in
+                   re.findall(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)', page))
+
+
+def listing(item_id):
+    """One listing in full, off its public page: search results have no description."""
+    try:
+        page = _get(f"https://{config.LOCALE}/items/{int(item_id)}").text
+    except api.VintedError as e:
+        if not str(e).startswith("404"):
+            raise
+        raise api.VintedError(f"listing {item_id} does not exist (any more)") from e
+    blocks = re.findall(r'<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>', page, re.S)
+    product = next((b for b in map(json.loads, blocks) if b.get("@type") == "Product"), None)
+    if not product:
+        raise api.VintedError(f"listing {item_id} cannot be read; it may be sold or removed")
+    data = _page_data(page)
+    facts = {json.loads(f'"{name}"'): json.loads(f'"{value}"') for name, value in re.findall(
+        r'"code":"\w+","data":\{[^{}]*?"title":"((?:[^"\\]|\\.)*)","value":"((?:[^"\\]|\\.)*)"', data)}
+    seller = re.search(r'"seller_?[iI]d":"?(\d+)', data)
+    try:
+        country = seller_country(int(seller.group(1))) if seller else ""
+    except api.VintedError:
+        country = ""                             # nice to have, the listing itself is in
+    offer = product.get("offers") or {}
+    return {"id": int(item_id), "title": product.get("name"), "description": product.get("description"),
+            "price": offer.get("price"), "category": product.get("category"), "facts": facts,
+            "for_sale": offer.get("availability") == "InStock" and '"is_reserved":true' not in data,
+            "seller_country": country, "photo": product.get("image"), "url": offer.get("url")}
+
+
 # ---- names for the numbers ------------------------------------------------
 
 def _daily(load):
@@ -252,10 +303,7 @@ def _daily(load):
 @_daily
 def categories():
     """[{id, title}] of the whole tree, title being the full path."""
-    page = _get(f"https://{config.LOCALE}/catalog").text
-    # Next.js streams its data as string fragments; the tree is JSON inside them
-    data = "".join(json.loads(s) for s in
-                   re.findall(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)', page))
+    data = _page_data(_get(f"https://{config.LOCALE}/catalog").text)
     start = data.find('"catalogTree":[')
     if start < 0:
         raise api.VintedError("the category list is no longer in Vinted's catalogue page")
@@ -273,13 +321,17 @@ def categories():
 
 @_daily
 def _sizes():
+    """{id: (size, what it is for)}; XXL exists for men, for women and for children."""
     groups = _get_json(f"https://{config.LOCALE}/api/v2/size_groups").get("size_groups") or []
-    return {s["id"]: s["title"] for g in groups for s in g.get("sizes") or []}
+    return {s["id"]: (s["title"], g.get("description") or "") for g in groups for s in g.get("sizes") or []}
 
 
 def suggest(kind, text):
-    """Categories or brands to pick from while typing."""
+    """Categories, brands or sizes to pick from while typing."""
     text = text.strip().lower()
+    if kind == "size":
+        return [{"id": i, "title": f"{size} ({group})"} for i, (size, group) in _sizes().items()
+                if text in re.split(r"\s*[/|]\s*", size.lower())][:25]
     if len(text) < 2:
         return []
     if kind == "brand":
@@ -291,15 +343,17 @@ def suggest(kind, text):
     return hits[:25]
 
 
-def _name(kind, number):
-    """A name for a filter out of a pasted link; None if Vinted does not say."""
+def name(kind, number):
+    """The name behind a filter's number; None if Vinted does not say."""
+    if kind in ("status", "color"):
+        return dict(CONDITIONS if kind == "status" else COLOURS).get(number)
     try:
         if kind == "catalog":
             return next((c["title"] for c in categories() if c["id"] == number), None)
         if kind == "brand":
             return _get_json(f"https://{config.LOCALE}/api/v2/brands/{number}")["brand"]["title"]
         if kind == "size":
-            return _sizes().get(number)
+            return _sizes()[number][0]
     except (api.VintedError, KeyError):
         pass                                     # the number still filters fine
     return None

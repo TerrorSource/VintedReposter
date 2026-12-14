@@ -30,8 +30,9 @@ spec, ignored = search.parse_link(
     "&price_to=20&currency=EUR&order=newest_first&search_by_image_id=9")
 assert spec["text"] == "iphone air" and spec["price_to"] == 20 and spec["price_from"] is None
 assert {k: ids(v) for k, v in spec["filters"].items()} == {"brand": [54661], "status": [6, 1], "catalog": [3667]}
-assert spec["filters"]["status"][0]["title"] == "status #6" and ignored == ["search_by_image_id"]
-assert search.title(spec) == "iphone air · Apple · status #6 · status #1 · Mobiele telefoonhoesjes · €0–20"
+assert spec["filters"]["status"][0]["title"] == "Nieuw met prijskaartje" and ignored == ["search_by_image_id"]
+assert search.title(spec) == ("iphone air · Apple · Nieuw met prijskaartje · Nieuw zonder prijskaartje"
+                             " · Mobiele telefoonhoesjes · €0–20")
 for bad in ("https://evil.example/catalog?search_text=x", "https://vinted.nl.evil.example/catalog", "x", None):
     try:
         search.parse_link(bad)

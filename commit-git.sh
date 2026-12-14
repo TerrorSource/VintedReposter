@@ -37,7 +37,7 @@ STATE_FILE="$SRC_DIR/.commit-git-last-sha"   # sha van de laatste push door dit 
 
 # Bestandsnamen die NOOIT naar GitHub mogen: ze bevatten je Vinted-login,
 # je instellingen (met eventueel je Telegram-bot) of je advertenties.
-SECRET_FILES='state\.json|token\.json|settings\.json|repost_history\.json|watches\.json|\.lock'
+SECRET_FILES='state\.json|token\.json|settings\.json|repost_history\.json|watches\.json|\.lock|\.web_secret|\.mcp_key'
 SECRET_DIRS='state|backups'
 
 # ── Argumenten ──────────────────────────────────────────────────────────────
