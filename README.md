@@ -28,7 +28,8 @@ The new listing starts with zero likes and views. That is how Vinted works.
 
 ## The page
 
-Open `http://<your-nas-ip>:8095`. Eight tabs:
+Open `http://<your-nas-ip>:8095`. Eight tabs, each with its own address (`/search`,
+`/watches`, …) to bookmark or reload:
 
 - **Listings** — your wardrobe. Per item: *Back up*, *Repost* or *Exclude*. Tick
   several to do them all. Repost asks for the price of the new listing (keep it,

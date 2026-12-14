@@ -73,6 +73,16 @@ assert watch["on"] is False and watch["only_from"] == ["NL"]
 assert call("change_watch", id=new["id"], action="delete") == {"ok": True} and not call("list_watches")["watches"]
 assert "no watch" in call("change_watch", id="w1", action="resume")
 
+# --- every tab is a page: it survives a reload and a login, and nothing else is one
+visitor = app.app.test_client()
+assert visitor.get("/watches").headers["Location"] == "/login"
+back = visitor.post("/login", data={"username": "me", "password": "a-real-one"})
+assert back.headers["Location"] == "/watches"
+for tab in ("", "drafts", "search", "watches", "backups", "history", "settings", "log"):
+    page = visitor.get(f"/{tab}")
+    assert page.status_code == 200 and f'<a href="/{tab}"' in page.text, tab
+assert visitor.get("/nope").status_code == 404
+
 # --- a new address ends the old one
 login = {"headers": {"X-Requested-With": "vinted-reposter"}, "auth": ("me", "a-real-one")}
 assert web.post("/api/mcp", auth=login["auth"]).status_code == 403     # no cross-site renewals

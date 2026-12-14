@@ -32,9 +32,10 @@
   .badge.warn { background:var(--accent); color:#222; border-color:transparent; }
   .badge.bad { color:var(--danger); }
   .tabs { display:flex; gap:4px; padding:10px 16px 0; flex-wrap:wrap; }
-  .tabs button { background:none; border:0; border-bottom:2px solid transparent; padding:8px 12px;
+  .tabs a { background:none; border:0; border-bottom:2px solid transparent; padding:8px 12px;
                  font:inherit; color:var(--muted); cursor:pointer; }
-  .tabs button.active { color:var(--fg); border-color:var(--accent); font-weight:600; }
+  .tabs a:hover { text-decoration:none; color:var(--fg); }
+  .tabs a.active { color:var(--fg); border-color:var(--accent); font-weight:600; }
   main { padding:16px; max-width:1100px; margin:0 auto; }
   .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
   input[type=search], select.sort { font:inherit; padding:6px 10px; border:1px solid var(--line);
@@ -140,14 +141,14 @@
   {% if can_logout %}<form method="post" action="/logout"><button class="logout">Log out</button></form>{% endif %}
 </header>
 <nav class="tabs">
-  <button data-tab="items" class="active">Listings</button>
-  <button data-tab="drafts">Drafts</button>
-  <button data-tab="search">Search</button>
-  <button data-tab="watches">Watches</button>
-  <button data-tab="backups">Backups</button>
-  <button data-tab="history">History</button>
-  <button data-tab="settings">Settings</button>
-  <button data-tab="log">Log</button>
+  <a href="/" data-tab="items">Listings</a>
+  <a href="/drafts" data-tab="drafts">Drafts</a>
+  <a href="/search" data-tab="search">Search</a>
+  <a href="/watches" data-tab="watches">Watches</a>
+  <a href="/backups" data-tab="backups">Backups</a>
+  <a href="/history" data-tab="history">History</a>
+  <a href="/settings" data-tab="settings">Settings</a>
+  <a href="/log" data-tab="log">Log</a>
 </nav>
 
 <dialog id="repostDialog">
@@ -377,23 +378,44 @@ async function api(path, opts = {}) {
   if ((opts.method || "GET").toUpperCase() !== "GET")
     opts.headers = {...(opts.headers || {}), "X-Requested-With": "vinted-reposter"};
   const r = await fetch(path, opts);
-  if (r.status === 401) { location.href = "/login"; throw new Error("login required"); }
+  if (r.status === 401) { location.reload(); throw new Error("login required"); }
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
   return r.json();
 }
 
 // ---- tabs
-document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
-  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("active", x === b));
-  ["items", "drafts", "search", "watches", "backups", "history", "settings", "log"]
-    .forEach(t => $("#tab-" + t).hidden = t !== b.dataset.tab);
-  if (b.dataset.tab === "drafts") loadDrafts();
-  if (b.dataset.tab === "watches") loadWatches();
-  if (b.dataset.tab === "backups") loadBackups();
-  if (b.dataset.tab === "history") loadHistory();
-  if (b.dataset.tab === "settings") { loadSettings(); loadCreds(); loadMcp(); }
-  if (b.dataset.tab === "log") loadLog();
+// Every tab has an address of its own; app.py answers all of them with this page.
+// Switching goes without a reload, so what you were typing elsewhere stays.
+const TABS = [...document.querySelectorAll(".tabs a")];
+
+function showTab() {
+  const open = TABS.find(a => a.pathname === location.pathname) || TABS[0], tab = open.dataset.tab;
+  for (const a of TABS) {
+    a.classList.toggle("active", a === open);
+    a === open ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+    $("#tab-" + a.dataset.tab).hidden = a !== open;
+  }
+  document.title = open.text + " · Vinted Reposter";
+  if (tab === "items") FETCHED ? refreshIfStale(STALE_AFTER) : loadItems();     // first time: the server's copy will do
+  if (tab === "drafts") loadDrafts();
+  if (tab === "watches") loadWatches();
+  if (tab === "backups") loadBackups();
+  if (tab === "history") loadHistory();
+  if (tab === "settings") { loadSettings(); loadCreds(); loadMcp(); }
+  if (tab === "log") loadLog();
+}
+
+function goTab(tab) {
+  const a = TABS.find(x => x.dataset.tab === tab);
+  if (a.pathname !== location.pathname) history.pushState(null, "", a.href);
+  showTab();
+}
+TABS.forEach(a => a.onclick = e => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey) return;        // a new browser tab or window
+  e.preventDefault();
+  goTab(a.dataset.tab);
 });
+window.onpopstate = showTab;
 
 // ---- status
 async function loadStatus() {
@@ -874,7 +896,7 @@ function editWatch(watch) {
   $("#sNew").hidden = !EDITING;
   if (!watch) return;
   fillSpec(watch.spec);
-  document.querySelector('[data-tab="search"]').click();
+  goTab("search");
   runSearch();
 }
 $("#sNew").onclick = () => editWatch(null);
@@ -932,7 +954,7 @@ $("#sWatch").onclick = async () => {
     if (EDITING) await api(`/api/watches/${EDITING}`, sendJson("PATCH", {spec: readSpec()}));
     else await api("/api/watches", sendJson("POST", readSpec()));
     editWatch(null);
-    document.querySelector('[data-tab="watches"]').click();
+    goTab("watches");
   } catch (e) {
     $("#sHint").textContent = "Not saved: " + e.message;
   }
@@ -1190,7 +1212,7 @@ async function loadLog() {
   el.scrollTop = el.scrollHeight;
 }
 
-loadStatus(); loadItems(); loadJobs();
+showTab(); loadStatus(); loadJobs();
 setInterval(() => { loadStatus(); loadJobs(); if (!$("#tab-log").hidden) loadLog(); }, 4000);
 </script>
 </body>

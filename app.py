@@ -138,6 +138,8 @@ def guard():
     if request.path.startswith("/api/"):
         # no WWW-Authenticate header on purpose: that is what makes the popup
         return jsonify({"error": "login required"}), 401
+    if request.endpoint == "index":
+        session["next"] = request.path               # come back here after logging in
     return redirect("/login")
 
 
@@ -151,11 +153,12 @@ def login():
     if request.method == "POST":
         username = (request.form.get("username") or "").strip()
         if _credentials_ok(username, request.form.get("password")):
+            target = session.get("next", "/")
             session.clear()
             session["user"] = username or "-"
             session.permanent = True
             log(f"Web login from {request.remote_addr}.")
-            return redirect("/")
+            return redirect(target)
         time.sleep(1)                       # takes the speed out of guessing
         log(f"Failed web login from {request.remote_addr}.")
         error = "Wrong username or password."
@@ -172,7 +175,9 @@ def logout():
 # ---- pages ---------------------------------------------------------------
 
 @app.get("/")
-def index():
+@app.get("/<any(drafts, search, watches, backups, history, settings, log):tab>")
+def index(tab=None):
+    """Every tab has its own address; the page itself looks at which one it is on."""
     return render_template("index.html", can_logout=bool(config.WEB_PASSWORD),
                            colours=search.COLOURS, conditions=search.CONDITIONS)
 
