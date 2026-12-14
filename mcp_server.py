@@ -120,27 +120,40 @@ def _when(stamp):
 
 
 def list_watches(args):
-    now = watcher.overview()
-    return {
+    now, hours, watch_id = watcher.overview(), args.get("hours"), args.get("watch")
+    if watch_id and watch_id not in {w["id"] for w in now["watches"]}:
+        raise ValueError(f"There is no watch {watch_id}.")
+    since = time.time() - float(hours) * 3600 if hours is not None else 0
+    found = watcher.finds(watch_id, since)
+    found = found if hours is not None or watch_id else found[:FINDS]
+    answer = {
         "every_minutes": now["interval"],
         "paused_by_vinted_until": _when(now["paused_until"]),
-        "watches": [{"id": w["id"], "search": w["title"], "on": w["enabled"], "checked": _when(w["checked_at"]),
-                     "error": w["error"], "only_from": w["spec"]["countries"]} for w in now["watches"]],
-        "found": [{**_brief(f), "watch": f["watch"], "found": _when(f["found_at"])} for f in now["finds"][:FINDS]]}
+        "watches": [{"id": w["id"], "search": w["title"], "on": w["enabled"], "quiet": w["quiet"],
+                     "checked": _when(w["checked_at"]), "error": w["error"], "only_from": w["spec"]["countries"]}
+                    for w in now["watches"]],
+        "found": [{**_brief(f), "watch": f["watch"], "found": _when(f["found_at"])} for f in found]}
+    if not args.get("photos"):
+        return answer
+    for n, f in enumerate(answer["found"], 1):
+        f["n"] = n
+    return ({**answer, "photos": f"{len(found)} main photos on numbered contact sheets; n in a find is its number"},
+            pictures.sheets([f.get("thumb") for f in found]))
 
 
 def add_watch(args):
     spec = _spec(args, named=True)
-    return {"id": watcher.add(spec), "search": search.title(spec),
+    return {"id": watcher.add(spec, quiet=bool(args.get("quiet"))), "search": search.title(spec),
             "note": "Reports what is listed from now on; what is there already is in search_vinted."}
 
 
 def change_watch(args):
     watch_id, action = str(args.get("id")), args.get("action")
-    if action not in ("pause", "resume", "delete"):
-        raise ValueError("action: pick pause, resume or delete.")
-    known = watcher.remove(watch_id) if action == "delete" \
-        else watcher.change(watch_id, {"enabled": action == "resume"})
+    changes = {"pause": {"enabled": False}, "resume": {"enabled": True},
+               "mute": {"quiet": True}, "unmute": {"quiet": False}}
+    if action not in (*changes, "delete"):
+        raise ValueError(f"action: pick {', '.join(changes)} or delete.")
+    known = watcher.remove(watch_id) if action == "delete" else watcher.change(watch_id, changes[action])
     if not known:
         raise ValueError(f"There is no watch {watch_id}.")
     return {"ok": True}
@@ -175,15 +188,25 @@ TOOLS = {t["card"]["name"]: t for t in (
                                                        "Default 3."}},
           ["id"], readOnlyHint=True),
     _tool(list_watches, "Show watches",
-          "The owner's watches and the latest listings they found.", readOnlyHint=True),
+          f"The owner's watches and the latest {FINDS} listings they found. With watch and/or hours: everything "
+          "that watch found in that time, also from quiet watches. Reads what was kept: asks Vinted nothing.",
+          {"watch": {"type": "string", "description": "Only what this watch found (its id)."},
+           "hours": {"type": "number", "description": "Only what was found in the last this many hours."},
+           "photos": {"type": "boolean", "description":
+                      "Also show every find's main photo, on numbered contact sheets (24 to a sheet)."}},
+          readOnlyHint=True),
     _tool(add_watch, "Add a watch",
           "Keep repeating a search and tell the owner about new listings. Try it with search_vinted first. "
           "Needs text or at least one filter.",
-          {**SEARCH_FIELDS, "countries": {**WORDS, "description": "Only sellers from here: NL, BE, DE..."}},
+          {**SEARCH_FIELDS, "countries": {**WORDS, "description": "Only sellers from here: NL, BE, DE..."},
+           "quiet": {"type": "boolean", "description":
+                     "Only keep what it finds, for list_watches: no Telegram, RSS or Watches tab. For a busy search "
+                     "an assistant goes through itself."}},
           readOnlyHint=False, destructiveHint=False),
-    _tool(change_watch, "Pause, resume or delete a watch",
-          "Deleting a watch also deletes what it found.",
-          {"id": {"type": "string"}, "action": {"type": "string", "enum": ["pause", "resume", "delete"]}},
+    _tool(change_watch, "Pause, resume, mute, unmute or delete a watch",
+          "Deleting a watch also deletes what it found. Mute makes it quiet (see add_watch).",
+          {"id": {"type": "string"},
+           "action": {"type": "string", "enum": ["pause", "resume", "mute", "unmute", "delete"]}},
           ["id", "action"], readOnlyHint=False, destructiveHint=True),
 )}
 

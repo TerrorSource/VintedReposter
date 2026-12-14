@@ -983,6 +983,7 @@ async function loadWatches() {
           w.spec.strict && "every word must be in the listing",
           w.spec.exclude.length && "hides: " + esc(w.spec.exclude.join(", ")),
           w.spec.countries.length && "only from " + esc(w.spec.countries.join(", ")),
+          w.quiet && "quiet: what it finds is only for Claude, not shown here or sent",
           w.error && `<span style="color:var(--danger)">${esc(w.error)}</span>`].filter(Boolean).join(" · ")}</div>
       </div>
       <div class="buttons">

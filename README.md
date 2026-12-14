@@ -178,6 +178,10 @@ It can also look at the photos: a search can come with numbered contact sheets o
 main photos, and a listing with its own photos, for when a title does not say what it is.
 Those come from Vinted's photo server and do not use up searches.
 
+For a search too busy to follow yourself, an assistant can make a *quiet* watch: it
+keeps what it finds for the assistant to go through (*"everything from the last 24 hours,
+with photos"*), without Telegram, the RSS feed or the Watches tab.
+
 It cannot reach your Vinted account: no reposting, placing, buying or messages. Anyone
 who has the address can use it, so treat it like a password. *New address* ends the old one.
 

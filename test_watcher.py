@@ -131,4 +131,17 @@ page["items"] = [listing(6)]
 assert run() == [5, 3]                                            # paused
 assert watcher.change("nope", {"enabled": True}) is False
 assert watcher.remove(wid) and watcher.overview()["finds"] == []
+
+# --- a quiet watch keeps what it finds for an assistant: not sent, not on the tab, not in the feed
+sent.clear()
+qid = watcher.add({"text": "case"}, quiet=True)
+page["items"] = [listing(7)]
+assert run() == []                                                # the baseline
+page["items"] = [listing(9), listing(8), listing(7)]
+assert run() == [] and not sent and ids(watcher.finds(qid)) == [9, 8] and ids(watcher.finds()) == [9, 8]
+assert watcher.finds(qid, since=watcher.time.time() + 60) == [] and watcher.overview()["watches"][0]["quiet"]
+assert not list(ET.fromstring(watcher.rss("http://nas/")).iter("item"))
+watcher.FINDS_MAX = 1                                             # kept per watch, not in total
+assert [f["id"] for f in watcher._trim([{"watch_id": "a", "id": 1}, {"watch_id": "b", "id": 2},
+                                         {"watch_id": "a", "id": 3}])] == [1, 2]
 print("PASS")

@@ -4,6 +4,7 @@ import io
 import json
 import os
 import tempfile
+import time
 
 folder = tempfile.mkdtemp()
 os.environ.update(STATE_PATH=f"{folder}/state.json", TOKEN_PATH=f"{folder}/token.json", BACKUP_DIR=f"{folder}/b",
@@ -118,6 +119,24 @@ assert about["photo_count"] == 4 and about["photos_shown"] == 2 and "photos" not
 assert sorted(fetched) == ["a", "c", "gone"] and len(got["content"]) == 3          # three asked for, one could not be had
 assert len(full("get_listing", id=5, photos=0)["content"]) == 1
 assert full("get_listing", id=5, photos="many")["isError"]
+
+# --- a quiet watch, read back by the hour and with photos
+import watcher                      # noqa: E402
+
+quiet = call("add_watch", text="parfum", quiet=True)
+with watcher._lock:
+    data = watcher._load()
+    one = {"title": "Le Male", "price": 60.0, "total": 63.7, "detail": "", "seller": "s", "url": "u", "thumb": "x",
+           "watch_id": quiet["id"], "watch": "parfum"}
+    data["finds"] = [{**one, "id": 9, "found_at": int(time.time())}, {**one, "id": 8, "found_at": int(time.time()) - 3 * 86400}]
+    watcher.store._atomic_write(watcher.config.WATCHES_PATH, data)
+got = full("list_watches", watch=quiet["id"], hours=24, photos=True)
+about = json.loads(got["content"][0]["text"])
+assert [f["id"] for f in about["found"]] == [9] and about["found"][0]["n"] == 1 and len(got["content"]) == 2
+assert about["watches"][0]["quiet"] is True and len(call("list_watches", watch=quiet["id"])["found"]) == 2
+assert "no watch" in call("list_watches", watch="w0") and "pick pause" in call("change_watch", id=quiet["id"], action="x")
+assert call("change_watch", id=quiet["id"], action="unmute") == {"ok": True} and not call("list_watches")["watches"][0]["quiet"]
+assert call("change_watch", id=quiet["id"], action="delete") == {"ok": True}
 
 # --- every tab is a page: it survives a reload and a login, and nothing else is one
 visitor = app.app.test_client()
