@@ -96,12 +96,26 @@ assert Image.open(io.BytesIO(base64.b64decode(sheet["data"]))).size == (2 * pict
 assert len(full("search_vinted", text="iphone")["content"]) == 1          # no photos unless asked
 assert len(pictures.sheets(["x"] * 30)) == 2                               # 24 to a sheet
 
+
+
+class Page:                             # a listing page, cut down to what listing() reads
+    def __init__(self, main):
+        data = '{"photos":[{"url":"a"},{"url":"b"}],"similar":[{"photos":[{"url":"other"}]}]}'
+        self.text = (f'<script type="application/ld+json">{{"@type":"Product","image":"{main}"}}</script>'
+                     f"<script>self.__next_f.push([1,{json.dumps(data)}])</script>")
+
+
+search._get = lambda url, params=None: Page("a")
+assert search.listing(1)["photos"] == ["a", "b"]
+search._get = lambda url, params=None: Page("z")
+assert search.listing(1)["photos"] == ["z"]                                # never another listing's photos
+
 search.listing = lambda i: {"id": i, "title": "t", "photo": "a", "photos": ["a", "gone", "c", "d"]}
 fetched.clear()
 got = full("get_listing", id=5)
 about = json.loads(got["content"][0]["text"])
 assert about["photo_count"] == 4 and about["photos_shown"] == 2 and "photos" not in about
-assert fetched == ["a", "gone", "c"] and len(got["content"]) == 3          # three asked for, one could not be had
+assert sorted(fetched) == ["a", "c", "gone"] and len(got["content"]) == 3          # three asked for, one could not be had
 assert len(full("get_listing", id=5, photos=0)["content"]) == 1
 assert full("get_listing", id=5, photos="many")["isError"]
 

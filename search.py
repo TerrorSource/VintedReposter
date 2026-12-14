@@ -280,14 +280,16 @@ def listing(item_id):
     except api.VintedError:
         country = ""                             # nice to have, the listing itself is in
     offer = product.get("offers") or {}
-    photos = product.get("image") or []          # one address, a list, or ImageObjects
-    photos = [p.get("contentUrl") or p.get("url") if isinstance(p, dict) else p
-              for p in (photos if isinstance(photos, list) else [photos])]
-    photos = list(dict.fromkeys(p for p in photos if isinstance(p, str) and p))
+    main = product.get("image")                  # only the first photo; the page data has them all
+    start = data.find('"photos":[{')
+    photos = [p.get("url") for p in json.JSONDecoder().raw_decode(data, start + len('"photos":'))[0]] \
+        if start >= 0 else []
+    if main not in photos:                       # somebody else's photos, or the page changed
+        photos = [main] if main else []
     return {"id": int(item_id), "title": product.get("name"), "description": product.get("description"),
             "price": offer.get("price"), "category": product.get("category"), "facts": facts,
             "for_sale": offer.get("availability") == "InStock" and '"is_reserved":true' not in data,
-            "seller_country": country, "photo": photos[0] if photos else None, "photos": photos,
+            "seller_country": country, "photo": main, "photos": photos,
             "url": offer.get("url")}
 
 
