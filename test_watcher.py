@@ -141,6 +141,9 @@ page["items"] = [listing(9), listing(8), listing(7)]
 assert run() == [] and not sent and ids(watcher.finds(qid)) == [9, 8] and ids(watcher.finds()) == [9, 8]
 assert watcher.finds(qid, since=watcher.time.time() + 60) == [] and watcher.overview()["watches"][0]["quiet"]
 assert not list(ET.fromstring(watcher.rss("http://nas/")).iter("item"))
+watcher.change(qid, {"quiet": False})                             # no new baseline: 10 is still news, and now sent
+page["items"] = [listing(10), listing(9), listing(8), listing(7)]
+assert run() == [10, 9, 8] and len(sent) == 1
 watcher.FINDS_MAX = 1                                             # kept per watch, not in total
 assert [f["id"] for f in watcher._trim([{"watch_id": "a", "id": 1}, {"watch_id": "b", "id": 2},
                                          {"watch_id": "a", "id": 3}])] == [1, 2]

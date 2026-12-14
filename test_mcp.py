@@ -134,6 +134,14 @@ got = full("list_watches", watch=quiet["id"], hours=24, photos=True)
 about = json.loads(got["content"][0]["text"])
 assert [f["id"] for f in about["found"]] == [9] and about["found"][0]["n"] == 1 and len(got["content"]) == 2
 assert about["watches"][0]["quiet"] is True and len(call("list_watches", watch=quiet["id"])["found"]) == 2
+with watcher._lock:
+    data = watcher._load()
+    data["finds"] = [{**one, "id": i, "found_at": int(time.time())} for i in range(100)]
+    watcher.store._atomic_write(watcher.config.WATCHES_PATH, data)
+got = full("list_watches", watch=quiet["id"], photos=True)
+about = json.loads(got["content"][0]["text"])
+assert len(about["found"]) == 96 and about["left_out"].startswith("4 older") and len(got["content"]) == 1 + 4
+assert len(call("list_watches", watch=quiet["id"])["found"]) == 100        # the limit is about photos
 assert "no watch" in call("list_watches", watch="w0") and "pick pause" in call("change_watch", id=quiet["id"], action="x")
 assert call("change_watch", id=quiet["id"], action="unmute") == {"ok": True} and not call("list_watches")["watches"][0]["quiet"]
 assert call("change_watch", id=quiet["id"], action="delete") == {"ok": True}

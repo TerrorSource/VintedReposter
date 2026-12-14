@@ -63,7 +63,10 @@ def add(raw, quiet=False):
 
 
 def change(watch_id, changes):
-    """A different search, or on/off. Either way it starts again from what is listed now."""
+    """
+    A different search or on/off starts again from what is listed now. Quiet or
+    not only changes where finds go, so that carries on where it was.
+    """
     spec = search.clean(changes["spec"]) if "spec" in changes else None
     with _lock:
         data = _load()
@@ -76,7 +79,8 @@ def change(watch_id, changes):
             watch["enabled"] = bool(changes["enabled"])
         if "quiet" in changes:
             watch["quiet"] = bool(changes["quiet"])
-        watch.update(seen=None, checked_at=None, error=None)
+        if spec or "enabled" in changes:
+            watch.update(seen=None, checked_at=None, error=None)
         store._atomic_write(config.WATCHES_PATH, data)
     return True
 

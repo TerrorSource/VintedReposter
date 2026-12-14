@@ -21,6 +21,7 @@ from store import log
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")       # newest first
 PER_PAGE = 48
 FINDS = 30
+PHOTO_FINDS = 96             # with photos: four contact sheets, or the answer gets too big to read
 
 INSTRUCTIONS = (
     "Searches Vinted, a marketplace for second-hand things, and manages the owner's watches (searches that "
@@ -126,6 +127,8 @@ def list_watches(args):
     since = time.time() - float(hours) * 3600 if hours is not None else 0
     found = watcher.finds(watch_id, since)
     found = found if hours is not None or watch_id else found[:FINDS]
+    left_out = max(len(found) - PHOTO_FINDS, 0) if args.get("photos") else 0
+    found = found[:len(found) - left_out]
     answer = {
         "every_minutes": now["interval"],
         "paused_by_vinted_until": _when(now["paused_until"]),
@@ -137,6 +140,8 @@ def list_watches(args):
         return answer
     for n, f in enumerate(answer["found"], 1):
         f["n"] = n
+    if left_out:
+        answer["left_out"] = f"{left_out} older finds: with photos only the newest {PHOTO_FINDS} are shown"
     return ({**answer, "photos": f"{len(found)} main photos on numbered contact sheets; n in a find is its number"},
             pictures.sheets([f.get("thumb") for f in found]))
 
@@ -193,7 +198,8 @@ TOOLS = {t["card"]["name"]: t for t in (
           {"watch": {"type": "string", "description": "Only what this watch found (its id)."},
            "hours": {"type": "number", "description": "Only what was found in the last this many hours."},
            "photos": {"type": "boolean", "description":
-                      "Also show every find's main photo, on numbered contact sheets (24 to a sheet)."}},
+                      "Also show the finds' main photos, on numbered contact sheets (24 to a sheet). "
+                      f"Only the newest {PHOTO_FINDS} finds then."}},
           readOnlyHint=True),
     _tool(add_watch, "Add a watch",
           "Keep repeating a search and tell the owner about new listings. Try it with search_vinted first. "
