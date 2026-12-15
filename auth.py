@@ -220,7 +220,17 @@ def _post_refresh(state, refresh_token):
     r = s.post(f"https://{config.LOCALE}/web/api/auth/refresh", timeout=20)
     if r.status_code != 200:
         raise AuthError(f"refresh returned {r.status_code}: {r.text[:200]}")
-    body = r.json()
+    try:
+        body = r.json()
+    except ValueError:
+        body = {}
+    if not body.get("access_token"):
+        # Since 15 Dec 2026 the new tokens can come as cookies only; the body then
+        # just says how long they last. The jar also holds the one we sent, so
+        # only a different value is new.
+        fresh = api.cookie_value(s.cookies, "access_token_web", config.LOCALE)
+        if fresh and fresh != cookies.get("access_token_web"):
+            body["access_token"] = fresh
     if not body.get("access_token"):
         raise AuthError(f"no access_token in response: {r.text[:200]}")
     return body, s

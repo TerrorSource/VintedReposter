@@ -233,7 +233,7 @@ Python + Flask, served by waitress, talking to Vinted's `/api/v2` endpoints via
 Searching lives in `search.py` (anonymous, `api.vinted.nl/svc-catalogue/items`) and
 `watcher.py`; `mcp_server.py` offers both to assistants, with photos from `pictures.py`. Vinted ignores a filter name it does not know and answers with unfiltered
 results, so check the results after a change. `python test_watcher.py` and
-`python test_mcp.py` check the rest without touching Vinted.
+`python test_mcp.py` check the rest without touching Vinted, `python test_auth.py` the login refresh.
 
 Every write to the page's own API must carry `X-Requested-With: vinted-reposter`,
 which stops other sites in your browser from using it.
